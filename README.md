@@ -1,4 +1,4 @@
-# NZDWorld storage & uploader service (`my.nzdworld.com`)
+#storage & uploader service 
 
 A separate Django deployment that imports videos, stores them outside every
 document root, and serves them through short-lived signed links. It shares no
