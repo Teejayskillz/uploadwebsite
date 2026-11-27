@@ -6,6 +6,7 @@ from io import StringIO
 
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 
 from uploader.models import ApiClient, BrandRule, SiteSetting
 from uploader.services.api_auth import derive_key
@@ -72,3 +73,52 @@ class CreateApiClientTests(TestCase):
 
         with self.assertRaises(CommandError):
             call_command("create_api_client", "--name", "bad", "--permissions", "nonsense", stdout=StringIO())
+
+
+
+class ApiClientAdminTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        self.admin_user = User.objects.create_superuser("admin", "admin@example.com", "password123")
+        self.client.force_login(self.admin_user)
+
+    def test_admin_add_client_generates_secret_and_redirects(self):
+        response = self.client.post(
+            reverse("admin:uploader_apiclient_add"),
+            {
+                "name": "blog-from-admin",
+                "permissions": '["import", "status"]',
+                "is_active": "on",
+            },
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        client_obj = ApiClient.objects.get(name="blog-from-admin")
+        self.assertTrue(client_obj.key_id)
+        self.assertTrue(client_obj.secret_hash)
+        # Check that credentials page rendered with the key and raw secret
+        self.assertContains(response, "API Client Credentials Generated Successfully")
+        self.assertContains(response, client_obj.key_id)
+        self.assertContains(response, "UPLOADER_API_KEY_ID=")
+        self.assertContains(response, "UPLOADER_API_SECRET=")
+
+    def test_admin_rotate_secret(self):
+        client_obj = ApiClient.objects.create(
+            name="test-rotate-client",
+            key_id="custom-key-123",
+            secret_hash=derive_key("old-secret"),
+            permissions=["import"],
+            is_active=True,
+        )
+        old_hash = client_obj.secret_hash
+        rotate_url = reverse("admin:uploader_apiclient_rotate", args=[client_obj.pk])
+        response = self.client.post(rotate_url, follow=True)
+        self.assertEqual(response.status_code, 200)
+
+        client_obj.refresh_from_db()
+        self.assertEqual(client_obj.key_id, "custom-key-123")
+        self.assertNotEqual(client_obj.secret_hash, old_hash)
+        self.assertContains(response, "API Client Credentials Generated Successfully")
+        self.assertContains(response, "custom-key-123")
+        self.assertContains(response, "UPLOADER_API_SECRET=")
