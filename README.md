@@ -1,101 +1,84 @@
-#storage & uploader service 
+# Standalone video hosting platform
 
-A separate Django deployment that imports videos, stores them outside every
-document root, and serves them through short-lived signed links. It shares no
-database, session, filesystem path or virtualenv with `djangoblog2`.
+This Django site independently uploads, stores, organizes, and serves videos.
+It does not require the main blog, a shared database, a blog login, or an API
+credential. Staff manage the catalogue at `/manage/`; public video pages,
+series, seasons, and episodes are served by this site.
 
-## Verified target (from the Phase 1 audit)
+## Existing architecture and compatibility
 
-| | |
-|---|---|
-| Python | **3.11.10** (cPanel / CloudLinux venv) |
-| Django | **5.2 LTS** (code is also 4.2-compatible; nothing 5.x-only is used) |
-| Database | **MariaDB 10.11** |
-| Web server | **LiteSpeed 6.3.7** (Passenger app, like the other 16 apps on this account) |
-| FFmpeg | **7.0.2-static** at `/home/jaraflix/bin/{ffmpeg,ffprobe}` |
-| Queue trigger | **cron**, 1-minute granularity |
-| Storage | `~/videos` - outside `~/my.nzdworld.com` and every other docroot |
+- Video records and protected media files remain in the uploader's own
+  database and `VIDEO_ROOT`. The catalogue migration adds metadata and slugs;
+  it does not delete or move existing video rows or files.
+- The legacy `/d/<public_id>/` download page and signed `/dl/<token>/` delivery
+  flow remain available. New catalogue links use `/watch/<slug>/` and the
+  `/upload/<slug>/` alias.
+- Old API client, import, and premium-history database models are retained for
+  migration compatibility, but no blog API route, callback, authentication
+  client, or premium handoff is active.
+- Existing URL-based import jobs remain optional legacy functionality. Browser
+  uploads and catalogue management do not use that queue.
 
-## Layout
+## Upload and catalogue workflow
 
-```
-upload_website/
-  config/                 project settings, urls, wsgi/asgi
-  uploader/
-    models.py             storage, queue, delivery, access, audit tables
-    admin.py              staff-only administration
-    views.py              public health probe
-    api.py                HMAC-authenticated blog API
-    services/
-      api_auth.py         request signing, nonce replay protection
-      queue.py            claim / heartbeat / cancel / retry / stale recovery
-      downloader.py       SSRF-pinned streaming download
-      netguard.py         URL and DNS validation
-      naming.py           filename cleaning + " | NZDWorld.com" branding
-      media.py            FFprobe metadata, stream copy, thumbnails, opt-in transcode
-      pipeline.py         one job end to end
-    management/commands/
-      process_queue.py    cron worker
-      media_selftest.py   proves FFmpeg works from the Django environment
-    tests/                180 tests, no network required
-  requirements.txt
-  .env.example
-```
+1. Create a staff account with `python manage.py createsuperuser`.
+2. Sign in at `/admin/`, then open `/manage/`.
+3. Use **Upload video** to choose a file, title, description, optional poster,
+   tags, and draft/published status. Browser uploads are sent in sequential
+   chunks and written to disk; they are not assembled in application memory.
+4. Create a series and seasons from **Manage series**. Use **Upload episode N**
+   on a season to preselect it and suggest the next available episode number.
+5. Public pages are available at `/watch/<video-slug>/`,
+   `/series/<series-slug>/`, and
+   `/series/<series-slug>/season-<number>/`. Each published episode also has an
+   individual page.
 
-## Local commands
+Episode numbers are unique within a season. Draft videos and videos in
+unpublished series are not publicly accessible. Removing a season or series
+only removes its grouping; video records and files are preserved as standalone
+videos. Deleting a video from the management dashboard is a separate explicit
+action that removes its file but retains its database record for history.
 
-```bash
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
+## Local development and tests
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+$env:DJANGO_ENV = "test"
+python manage.py check
 python manage.py migrate
-python manage.py test
+python manage.py test uploader
 python manage.py runserver 8001
 ```
 
-Tests use SQLite automatically when `DB_NAME`/`DB_HOST` are unset, so they never
-touch production data. The three real-FFmpeg tests skip when the binaries are
-absent; they must pass on the server.
+Tests use SQLite when database environment variables are unset and temporary
+storage roots, so they do not touch production data. Media-tool tests skip when
+FFmpeg/FFprobe are unavailable.
 
-## Why FFmpeg lives here and not in the blog
+## Deployment
 
-The blog serves 4,273 public pages from the same cPanel account. Encoding there
-would put a 400 MB binary and long-running subprocesses in the request path. The
-uploader owns the queue and the files, so it owns the processing; the blog only
-links to the resulting download page.
+Configure `.env` using `.env.example`. `VIDEO_ROOT` must remain outside the
+document root and be writable by the Django process. `TEMP_ROOT` must also be
+writable; it is used for upload chunks before finalization. Run migrations
+after taking a database backup. The migration is additive, but deployment
+should still be tested against a database copy first.
 
-## Three model decisions worth knowing
+For cPanel/shared hosting, the browser defaults to 4 MiB sequential upload
+requests (`UPLOAD_CHUNK_SIZE_BYTES`), which avoids sending the entire video in a
+single Passenger request. `SiteSetting.max_file_size_bytes` controls the
+maximum video size. The deployment web server must still allow request bodies
+large enough for one chunk plus multipart overhead.
 
-1. **`ImportJob.active_dedupe_key`** is a *nullable unique* column. MariaDB treats
-   each `NULL` as distinct, so "at most one active job per source URL" is enforced
-   by the database while finished jobs keep their history (MariaDB has no partial
-   unique indexes).
-2. **`Video.relative_path`** is never exposed. Public URLs use `public_id`
-   (32-char random hex) and every file access resolves the path server-side.
-3. **The display name and the on-disk name differ on purpose**: the download
-   filename keeps `| NZDWorld.com`, the stored file replaces `|` with `-` because
-   that character is illegal on Windows and must not break a storage backup.
+Typical deployment checks:
 
-## Production notes
+```sh
+python manage.py migrate
+python manage.py collectstatic --noinput
+python manage.py createsuperuser
+python manage.py test uploader
+python manage.py media_selftest
+```
 
-* `SECRET_KEY` and `API_SHARED_SECRET` come from `.env` only; the app refuses to
-  boot without `SECRET_KEY` when `DEBUG=False`.
-* `VIDEO_ROOT` must be outside the docroot, and `~/my.nzdworld.com/.htaccess`
-  must keep `Options -Indexes` so the directory can never be listed.
-* `MEDIA_TOOLING_REQUIRED=True` makes an import fail loudly if FFmpeg cannot run,
-  instead of storing an un-branded file.
-* The cron worker runs
-  `python manage.py process_queue --max-seconds 50` every minute.
-* `python manage.py media_selftest` proves the binaries work *inside* Django.
-
-## Status
-
-| Phase | State |
-|---|---|
-| 1 Audit | complete - see `../PHASE1_AUDIT.md` |
-| 2 Storage app, models, API auth, queue | **complete** - models, HMAC auth, queue, downloader, pipeline, blog API, 180 tests |
-| 3 Importing, branding, metadata, storage mgmt | **in progress** - FFmpeg layer (probe / stream copy / thumbnail / opt-in transcode) verified on the server; storage dashboard next |
-| 4 Blog integration | not started |
-| 5 Download gateway | not started |
-| 6 Premium + ads | not started |
-| 7 Analytics + hardening + full tests | not started |
-| 8 Deploy | not started |
+Do not configure `BLOG_API_BASE_URL`, `API_SHARED_SECRET`, or blog-side upload
+clients; they are not used by this application.

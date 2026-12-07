@@ -8,8 +8,7 @@ Design rules
 * ``DEBUG`` defaults to **False**: this service stores files and serves signed
   URLs, so an accidental debug deployment is a data-leak, not a cosmetic bug.
 * This project is deliberately independent of ``djangoblog2``: no shared
-  database, no shared session, no shared media root. The two apps talk over
-  HTTPS only.
+  database, session, API, or media root.
 
 Verified hosting facts this file is written against (see PHASE1_AUDIT.md):
     Python 3.11.10, Django 5.2 LTS, MariaDB 10.11, LiteSpeed 6.3.7,
@@ -77,10 +76,6 @@ DEBUG = env_bool("DEBUG", False)
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "my.nzdworld.com")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "https://my.nzdworld.com")
 
-# The blog calls this service server-to-server; secrets live in env only.
-BLOG_API_BASE_URL = env("BLOG_API_BASE_URL", "https://nzdworld.com").rstrip("/")
-# Shared HMAC secret for blog <-> uploader API authentication.
-API_SHARED_SECRET = env("API_SHARED_SECRET", "")
 # Public origin of this service (used to build download-page / direct URLs).
 SITE_URL = env("SITE_URL", "https://my.nzdworld.com").rstrip("/")
 
@@ -205,14 +200,17 @@ X_FRAME_OPTIONS = "DENY"
 if env_bool("TRUST_PROXY_HTTPS", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-# Cookies are host-only for my.nzdworld.com: this app's premium session must
-# never be readable by nzdworld.com or any sibling subdomain.
+# Host-only cookies keep the uploader's Django admin session on this site.
 SESSION_COOKIE_NAME = "nzdv_sessionid"
 CSRF_COOKIE_NAME = "nzdv_csrftoken"
 
-# This app never accepts large browser uploads (imports happen server-side).
-DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+# Uploaded files are spooled to temporary disk; JavaScript transfers videos as
+# small sequential chunks so shared-host request limits do not apply to the
+# complete video size.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
+UPLOAD_CHUNK_SIZE_BYTES = env_int("UPLOAD_CHUNK_SIZE_BYTES", 4 * 1024 * 1024)
+MAX_POSTER_SIZE_BYTES = env_int("MAX_POSTER_SIZE_BYTES", 10 * 1024 * 1024)
 
 # ---------------------------------------------------------------------------
 # Caching / logging
@@ -288,7 +286,7 @@ TRANSCODE_CRF = env_int("TRANSCODE_CRF", 20)
 TRANSCODE_PRESET = env("TRANSCODE_PRESET", "veryfast")
 
 # ---------------------------------------------------------------------------
-# Delivery and premium
+# Delivery
 # ---------------------------------------------------------------------------
 SITE_NAME = env("SITE_NAME", "NZDWorld")
 
@@ -298,10 +296,6 @@ SITE_NAME = env("SITE_NAME", "NZDWorld")
 # mechanism is unproven under the Python SAPI on shared LiteSpeed hosting.
 DELIVERY_MODE = env("DELIVERY_MODE", "django")
 LITESPEED_INTERNAL_REDIRECT = env_bool("LITESPEED_INTERNAL_REDIRECT", False)
-
-# Blog-issued premium handoff (URL) and the uploader's own session cookie.
-PREMIUM_HANDOFF_MAX_AGE_SECONDS = env_int("PREMIUM_HANDOFF_MAX_AGE_SECONDS", 300)
-PREMIUM_SESSION_TTL_SECONDS = env_int("PREMIUM_SESSION_TTL_SECONDS", 1800)
 
 # A crashed worker must not block the queue forever; the lock is taken over after this.
 WORKER_LOCK_STALE_SECONDS = env_int("WORKER_LOCK_STALE_SECONDS", 1800)

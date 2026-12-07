@@ -16,6 +16,7 @@ import shutil
 from pathlib import Path
 
 from django.conf import settings
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from uploader.services import media
@@ -69,7 +70,10 @@ class Command(BaseCommand):
                     result = media.embed_metadata(
                         sample,
                         branded,
-                        {"title": "Self test | NZDWorld.com", "comment": "https://nzdworld.com"},
+                        {
+                            "title": f"Self test | {settings.SITE_NAME}",
+                            "comment": settings.SITE_URL,
+                        },
                         extension="mp4",
                     )
                     if result.mismatches:

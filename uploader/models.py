@@ -7,7 +7,7 @@ Tables are grouped by purpose:
 * storage .................... Video
 * queue ...................... ImportJob, JobLog
 * delivery ................... DownloadSession, DownloadEvent
-* access ..................... ApiClient, ApiNonce, PremiumAssertion
+* retired integration history . ApiClient, ApiNonce, PremiumAssertion
 * accountability ............. AuditLog
 
 Two deliberate choices worth knowing before editing this file:
@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import uuid
 
+from django.conf import settings
 from django.db import models
+from django.utils.text import slugify
 from django.utils import timezone
 
 
@@ -187,6 +189,10 @@ class Video(TimeStampedModel):
         QUARANTINED = "quarantined", "Quarantined"
         DELETED = "deleted", "Deleted"
 
+    class PublicationStatus(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+
     class MetadataStatus(models.TextChoices):
         NONE = "none", "Not requested"
         EMBEDDED = "embedded", "Embedded and verified"
@@ -197,7 +203,9 @@ class Video(TimeStampedModel):
     public_id = models.CharField(
         max_length=32, unique=True, default=new_public_id, editable=False
     )
+    slug = models.SlugField(max_length=255, unique=True, blank=True)
     title = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default="")
     original_filename = models.CharField(max_length=255)
     stored_filename = models.CharField(max_length=255)
     relative_path = models.CharField(max_length=512, unique=True)
@@ -224,6 +232,22 @@ class Video(TimeStampedModel):
     source_url = models.TextField(blank=True, default="")
     source_type = models.CharField(max_length=20, blank=True, default="direct")
     download_page_url = models.CharField(max_length=500, blank=True, default="")
+    publication_status = models.CharField(
+        max_length=12,
+        choices=PublicationStatus.choices,
+        default=PublicationStatus.PUBLISHED,
+        db_index=True,
+    )
+    season = models.ForeignKey(
+        "Season",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="episodes",
+    )
+    episode_number = models.PositiveSmallIntegerField(null=True, blank=True)
+    episode_title = models.CharField(max_length=255, blank=True, default="")
+    tags = models.ManyToManyField("VideoTag", blank=True, related_name="videos")
 
     metadata_status = models.CharField(
         max_length=20, choices=MetadataStatus.choices, default=MetadataStatus.NONE
@@ -253,15 +277,42 @@ class Video(TimeStampedModel):
         ordering = ["-created_at"]
         indexes = [
             models.Index(fields=["status", "-created_at"]),
+            models.Index(
+                fields=["publication_status", "-created_at"],
+                name="uploader_video_publish_idx",
+            ),
             models.Index(fields=["sha256", "status"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["season", "episode_number"],
+                name="uploader_unique_episode_number_per_season",
+            ),
         ]
 
     def __str__(self) -> str:
         return f"{self.stored_filename} ({self.public_id[:8]})"
 
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.title)[:220] or "video"
+            candidate = base
+            if Video.objects.exclude(pk=self.pk).filter(slug=candidate).exists():
+                candidate = f"{base}-{self.public_id[:8]}"
+            self.slug = candidate[:255]
+        super().save(*args, **kwargs)
+
     @property
     def is_available(self) -> bool:
         return self.status == Video.Status.READY and self.deleted_at is None
+
+    @property
+    def is_public(self) -> bool:
+        return (
+            self.is_available
+            and self.publication_status == self.PublicationStatus.PUBLISHED
+            and (self.season is None or self.season.series.is_published)
+        )
 
     @property
     def download_url(self) -> str:
@@ -269,6 +320,124 @@ class Video(TimeStampedModel):
 
         return f"{settings.SITE_URL}/d/{self.public_id}/"
 
+    @property
+    def public_url(self) -> str:
+        from django.urls import reverse
+
+        return reverse("video_page", kwargs={"slug": self.slug})
+
+
+class VideoTag(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    slug = models.SlugField(max_length=100, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)[:100] or uuid.uuid4().hex[:12]
+        super().save(*args, **kwargs)
+
+
+class Series(TimeStampedModel):
+    title = models.CharField(max_length=255)
+    slug = models.SlugField(max_length=255, unique=True)
+    description = models.TextField(blank=True, default="")
+    poster_path = models.CharField(max_length=512, blank=True, default="")
+    is_published = models.BooleanField(default=True, db_index=True)
+
+    class Meta:
+        ordering = ["title"]
+        verbose_name_plural = "series"
+
+    def __str__(self) -> str:
+        return self.title
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.title)[:220] or "series"
+            candidate = base
+            if Series.objects.exclude(pk=self.pk).filter(slug=candidate).exists():
+                candidate = f"{base}-{uuid.uuid4().hex[:8]}"
+            self.slug = candidate[:255]
+        super().save(*args, **kwargs)
+
+
+class Season(TimeStampedModel):
+    series = models.ForeignKey(Series, on_delete=models.CASCADE, related_name="seasons")
+    season_number = models.PositiveSmallIntegerField()
+    title = models.CharField(max_length=255, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["season_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["series", "season_number"],
+                name="uploader_unique_season_number_per_series",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.title or f"Season {self.season_number}"
+
+    @property
+    def next_episode_number(self) -> int:
+        highest = self.episodes.aggregate(value=models.Max("episode_number"))["value"] or 0
+        return highest + 1
+
+
+class UploadSession(TimeStampedModel):
+    class Status(models.TextChoices):
+        UPLOADING = "uploading", "Uploading"
+        PROCESSING = "processing", "Processing"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+
+    public_id = models.CharField(
+        max_length=32, unique=True, default=new_public_id, editable=False
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="video_uploads",
+    )
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default="")
+    original_filename = models.CharField(max_length=255)
+    requested_filename = models.CharField(max_length=255, blank=True, default="")
+    publication_status = models.CharField(
+        max_length=12,
+        choices=Video.PublicationStatus.choices,
+        default=Video.PublicationStatus.DRAFT,
+    )
+    tags_text = models.TextField(blank=True, default="")
+    season = models.ForeignKey(
+        Season, null=True, blank=True, on_delete=models.SET_NULL
+    )
+    episode_number = models.PositiveSmallIntegerField(null=True, blank=True)
+    episode_title = models.CharField(max_length=255, blank=True, default="")
+    expected_size = models.BigIntegerField()
+    bytes_received = models.BigIntegerField(default=0)
+    temp_relative_path = models.CharField(max_length=512, unique=True)
+    poster_temp_path = models.CharField(max_length=512, blank=True, default="")
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.UPLOADING, db_index=True
+    )
+    video = models.OneToOneField(
+        Video, null=True, blank=True, on_delete=models.SET_NULL, related_name="upload_session"
+    )
+    error_message = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.title} ({self.status})"
 
 # ---------------------------------------------------------------------------
 # Queue
@@ -535,10 +704,12 @@ class DownloadEvent(models.Model):
 
 
 # ---------------------------------------------------------------------------
-# Machine access (blog -> uploader)
+# Retired integration tables
+# Kept in the model state so existing credentials, nonces, and assertions are
+# not dropped by this migration. No active route, admin, or service uses them.
 # ---------------------------------------------------------------------------
 class ApiClient(models.Model):
-    """A trusted server caller (currently the main blog)."""
+    """Legacy API credentials retained for non-destructive migration history."""
 
     name = models.CharField(max_length=100, unique=True)
     key_id = models.CharField(max_length=32, unique=True, db_index=True)
@@ -594,10 +765,7 @@ class ApiNonce(models.Model):
 
 class PremiumAssertion(models.Model):
     """
-    Short-lived cache of the blog's server-to-server premium answer.
-
-    This is **not** a membership database: it only remembers, for a few minutes,
-    what nzdworld.com said about one account. Expiry is enforced on every read.
+    Historical premium assertions retained for non-destructive migration history.
     """
 
     subject_id = models.CharField(

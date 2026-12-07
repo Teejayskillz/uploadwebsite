@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ series.title }} — Season {{ season.season_number }}</title>
+<style>
+body{margin:0;background:#f6f8fa;color:#17212b;font:16px system-ui,sans-serif}.wrap{max-width:900px;margin:32px auto;padding:0 18px}
+.panel{background:#fff;border:1px solid #e1e6eb;border-radius:12px;padding:22px}h1{font-size:26px;margin:4px 0 16px}
+a{color:#087d72;text-decoration:none}.muted{color:#667085}.episode{display:grid;grid-template-columns:52px 1fr;gap:12px;padding:13px 0;border-top:1px solid #edf0f2}
+.number{font-weight:700;color:#667085}.title{font-weight:600}.description{color:#667085;font-size:14px;margin-top:4px}
+</style></head>
+<body><main class="wrap"><a href="{% url 'series_page' slug=series.slug %}">← {{ series.title }}</a>
+<section class="panel"><div class="muted">{{ series.title }}</div><h1>Season {{ season.season_number }}{% if season.title %}: {{ season.title }}{% endif %}</h1>
+{% if season.description %}<p>{{ season.description|linebreaksbr }}</p>{% endif %}
+{% for episode in episode_page %}
+<article class="episode"><div class="number">{{ episode.episode_number|stringformat:"02d" }}</div><div>
+<a class="title" href="{% url 'episode_page' slug=series.slug season_number=season.season_number episode_number=episode.episode_number %}">
+{% if episode.episode_title %}{{ episode.episode_title }}{% else %}{{ episode.title }}{% endif %}</a>
+{% if episode.description %}<div class="description">{{ episode.description|truncatewords:40 }}</div>{% endif %}
+</div></article>
+{% empty %}<p class="muted">No published episodes in this season yet.</p>{% endfor %}
+{% if episode_page.paginator.num_pages > 1 %}<p class="muted">
+  {% if episode_page.has_previous %}<a href="?page={{ episode_page.previous_page_number }}">Previous</a>{% endif %}
+  Page {{ episode_page.number }} of {{ episode_page.paginator.num_pages }}
+  {% if episode_page.has_next %}<a href="?page={{ episode_page.next_page_number }}">Next</a>{% endif %}
+</p>{% endif %}
+</section></main></body></html>

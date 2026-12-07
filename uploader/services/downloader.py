@@ -34,7 +34,7 @@ from .netguard import UnsafeURLError, ValidatedURL, validate_redirect
 CHUNK_SIZE = 64 * 1024
 SNIFF_BYTES = 512
 MAX_REDIRECTS = 5
-USER_AGENT = "NZDWorldImporter/1.0 (+https://nzdworld.com)"
+USER_AGENT = "StandaloneVideoHost/1.0"
 
 HTML_PREFIXES = (b"<!doctype", b"<html", b"<?xml", b"<head", b"<body", b"<script")
 

@@ -2,19 +2,10 @@
 
 from __future__ import annotations
 
-import json
-from unittest import mock
-
-from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase, override_settings
-from django.urls import reverse
-
-from uploader.models import ApiClient
+from django.test import SimpleTestCase
 from uploader.services import urlcheck
-from uploader.services.api_auth import derive_key, signing_headers
 
 MP4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024
-SECRET = "verify-test-secret-0123456789"
 
 
 class FakeResponse:
@@ -120,39 +111,3 @@ class VerifyTests(SimpleTestCase):
 
         result = urlcheck.verify_url(PUBLIC, opener=boom)
         self.assertEqual(result.status, "inconclusive")
-
-
-@override_settings(SECURE_SSL_REDIRECT=False)
-class VerifyEndpointTests(TestCase):
-    def setUp(self):
-        cache.clear()
-        ApiClient.objects.create(
-            name="blog", key_id="k", secret_hash=derive_key(SECRET), permissions=["import"]
-        )
-
-    def _post(self, payload):
-        body = json.dumps(payload).encode()
-        return self.client.post(
-            reverse("api:verify_url"),
-            data=body,
-            content_type="application/json",
-            **signing_headers(key_id="k", key=derive_key(SECRET), method="POST", path=reverse("api:verify_url"), body=body),
-        )
-
-    def test_requires_authentication(self):
-        response = self.client.post(reverse("api:verify_url"), data=b"{}", content_type="application/json")
-        self.assertEqual(response.status_code, 401)
-
-    def test_returns_the_check_result(self):
-        with mock.patch(
-            "uploader.services.urlcheck.verify_url",
-            return_value=urlcheck.UrlCheck(status="valid", reason="ok", http_status=200),
-        ):
-            response = self._post({"url": PUBLIC})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], "valid")
-
-    def test_missing_url_is_rejected(self):
-        response = self._post({})
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["error"], "missing_url")

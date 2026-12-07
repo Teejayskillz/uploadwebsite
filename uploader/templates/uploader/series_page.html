@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ series.title }} — Series</title>
+<meta name="description" content="{{ series.description|striptags|truncatechars:155 }}">
+<style>
+body{margin:0;background:#f6f8fa;color:#17212b;font:16px system-ui,sans-serif}.wrap{max-width:980px;margin:32px auto;padding:0 18px}
+.card,.season{background:#fff;border:1px solid #e1e6eb;border-radius:12px;padding:20px;margin:14px 0}
+.hero{display:grid;grid-template-columns:220px 1fr;gap:22px;align-items:start}.poster{width:100%;border-radius:9px;object-fit:cover}
+h1{font-size:27px;margin:0 0 10px}h2{font-size:20px;margin:0 0 10px}a{color:#087d72;text-decoration:none}.muted{color:#667085}
+.episode{padding:10px 0;border-top:1px solid #edf0f2}.episode a{font-weight:600}.empty{color:#667085;font-size:14px}
+@media(max-width:620px){.hero{grid-template-columns:1fr}.poster{max-width:240px}}
+</style></head>
+<body><main class="wrap"><article class="card hero">
+{% if series.poster_path %}<img class="poster" src="{% url 'series_poster' slug=series.slug %}" alt="{{ series.title }} poster">{% endif %}
+<div><h1>{{ series.title }}</h1>{% if series.description %}<p>{{ series.description|linebreaksbr }}</p>{% endif %}
+<p class="muted">{{ seasons|length }} season{{ seasons|length|pluralize }}</p></div></article>
+{% for season in seasons %}
+<section class="season" id="season-{{ season.pk }}"><h2><a href="{% url 'season_page' slug=series.slug season_number=season.season_number %}">Season {{ season.season_number }}{% if season.title %}: {{ season.title }}{% endif %}</a></h2>
+{% if season.description %}<p>{{ season.description|linebreaksbr }}</p>{% endif %}
+{% for episode in season.public_episode_page %}
+<div class="episode"><a href="{% url 'episode_page' slug=series.slug season_number=season.season_number episode_number=episode.episode_number %}">
+Episode {{ episode.episode_number }}{% if episode.episode_title %} — {{ episode.episode_title }}{% else %} — {{ episode.title }}{% endif %}</a>
+{% if episode.description %}<div class="muted">{{ episode.description|truncatewords:30 }}</div>{% endif %}</div>
+{% empty %}<p class="empty">No published episodes in this season yet.</p>{% endfor %}
+{% if season.public_episode_page.paginator.num_pages > 1 %}<p class="muted">
+  {% if season.public_episode_page.has_previous %}<a href="?season_{{ season.pk }}={{ season.public_episode_page.previous_page_number }}#season-{{ season.pk }}">Previous</a>{% endif %}
+  Page {{ season.public_episode_page.number }} of {{ season.public_episode_page.paginator.num_pages }}
+  {% if season.public_episode_page.has_next %}<a href="?season_{{ season.pk }}={{ season.public_episode_page.next_page_number }}#season-{{ season.pk }}">Next</a>{% endif %}
+</p>{% endif %}
+</section>
+{% empty %}<p class="empty">No seasons have been published yet.</p>{% endfor %}
+</main></body></html>

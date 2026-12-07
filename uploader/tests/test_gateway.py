@@ -1,4 +1,4 @@
-"""Download gateway: tokens, ranges, expiry redirects and premium ad bypass."""
+"""Download gateway: tokens, ranges, expiry redirects, and standalone access."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from uploader.models import (
     SiteSetting,
     Video,
 )
-from uploader.services import delivery, premium
+from uploader.services import delivery
 from uploader.tests.support import make_scratch_dir, remove_scratch_dir
 
 from django.test import RequestFactory
@@ -40,9 +40,6 @@ class GatewayBase(TestCase):
             MEDIA_TOOLING_REQUIRED=False,
             SECRET_KEY="test-secret-key-for-signing",
             SECURE_SSL_REDIRECT=False,
-            API_SHARED_SECRET="handoff-secret",
-            PREMIUM_HANDOFF_MAX_AGE_SECONDS=300,
-            PREMIUM_SESSION_TTL_SECONDS=900,
             SITE_NAME="NZDWorld",
         )
         self.overrides.enable()
@@ -200,17 +197,15 @@ class DownloadPageTests(GatewayBase):
         self.assertIn("ad-header", body)  # free visitors see ads
         self.assertNotIn("2026/11/movie.mp4", body)
 
-    def test_premium_visitor_sees_no_ads(self):
-        token = signing.dumps({"sub": "42", "prem": True}, salt=premium.HANDOFF_SALT,
-                              key="handoff-secret")
+    def test_external_handoff_is_ignored(self):
         response = self.client.get(
-            reverse("download_page", args=[self.video.public_id]) + f"?u={token}"
+            reverse("download_page", args=[self.video.public_id]) + "?u=external-token"
         )
         body = response.content.decode()
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn("ad-header", body)
-        self.assertIn("Premium member", body)
-        self.assertTrue(response.cookies.get(premium.COOKIE_NAME))
+        self.assertIn("ad-header", body)
+        self.assertNotIn("Premium member", body)
+        self.assertNotIn("nzdv_premium", response.cookies)
 
     def test_forged_handoff_does_not_grant_premium(self):
         response = self.client.get(
@@ -219,17 +214,13 @@ class DownloadPageTests(GatewayBase):
         self.assertNotIn("Premium member", response.content.decode())
         self.assertIn("ad-header", response.content.decode())
 
-    def test_start_redirects_to_a_signed_link_and_stores_the_cookie(self):
-        token = signing.dumps({"sub": "42", "prem": True}, salt=premium.HANDOFF_SALT,
-                              key="handoff-secret")
-        response = self.client.post(
-            reverse("start_download", args=[self.video.public_id]) + f"?u={token}"
-        )
+    def test_start_redirects_to_a_signed_link_without_external_membership(self):
+        response = self.client.post(reverse("start_download", args=[self.video.public_id]))
         self.assertEqual(response.status_code, 302)
         self.assertIn("/dl/", response["Location"])
         session = DownloadSession.objects.get()
-        self.assertTrue(session.is_premium)
-        self.assertEqual(session.premium_subject, "42")
+        self.assertFalse(session.is_premium)
+        self.assertEqual(session.premium_subject, "")
 
     def test_following_the_redirect_delivers_the_file(self):
         post = self.client.post(reverse("start_download", args=[self.video.public_id]))
@@ -282,14 +273,13 @@ class DownloadPageTests(GatewayBase):
         self.assertIn("extraction 3", body)
         self.assertIn("download", body)
 
-    def test_premium_page_also_has_no_blog_branding(self):
-        token = signing.dumps({"sub": "42", "prem": True}, salt=premium.HANDOFF_SALT,
-                              key="handoff-secret")
+    def test_handoff_query_does_not_change_standalone_download_page(self):
         response = self.client.get(
-            reverse("download_page", args=[self.video.public_id]) + f"?u={token}"
+            reverse("download_page", args=[self.video.public_id]) + "?u=legacy-handoff"
         )
         body = response.content.decode().lower()
-        self.assertIn("premium member", body)
+        self.assertIn("ad-header", body)
+        self.assertNotIn("premium member", body)
         self.assertNotIn("nzdworld", body)
 
     def test_invalid_link_page_has_no_blog_branding(self):

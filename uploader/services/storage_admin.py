@@ -11,13 +11,14 @@ service".
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.db.models import Count, Sum
 from django.utils import timezone
 
-from uploader.models import AuditLog, ImportJob, SiteSetting, Video
+from uploader.models import AuditLog, ImportJob, SiteSetting, UploadSession, Video
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,12 @@ def find_orphans() -> list[dict]:
         try:
             relative = path.relative_to(root).as_posix()
         except ValueError:
+            continue
+        try:
+            path.resolve().relative_to(temp_root())
+        except ValueError:
+            pass
+        else:
             continue
         if relative in referenced:
             continue
@@ -180,6 +187,16 @@ def _safe_path(relative: str) -> Path:
     return candidate
 
 
+def _safe_temp_path(relative: str) -> Path:
+    root = temp_root()
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Path escapes the temporary storage root.") from exc
+    return candidate
+
+
 def delete_video(video: Video, *, actor: str = "") -> dict:
     """
     Delete one stored video.
@@ -242,8 +259,38 @@ def delete_orphan(relative: str, *, actor: str = "") -> bool:
 def cleanup_partials() -> int:
     root = temp_root()
     removed = 0
+    stale_before = timezone.now() - timedelta(hours=24)
+    stale_uploads = UploadSession.objects.filter(
+        status__in=[UploadSession.Status.UPLOADING, UploadSession.Status.PROCESSING],
+        updated_at__lt=stale_before,
+    )
+    for session in stale_uploads:
+        for relative in (session.temp_relative_path, session.poster_temp_path):
+            if relative:
+                try:
+                    _safe_temp_path(relative).unlink(missing_ok=True)
+                except ValueError:
+                    continue
+        session.status = UploadSession.Status.FAILED
+        session.error_message = "Upload expired before completion."
+        session.save(update_fields=["status", "error_message", "updated_at"])
+
+    active_upload_paths = set(
+        UploadSession.objects.filter(
+            status__in=[UploadSession.Status.UPLOADING, UploadSession.Status.PROCESSING]
+        ).values_list("temp_relative_path", flat=True)
+    )
+    active_job_names = set(
+        f"{public_id}.part"
+        for public_id in ImportJob.objects.filter(
+            status__in=ImportJob.ACTIVE_STATUSES
+        ).values_list("public_id", flat=True)
+    )
     for item in find_partials():
-        path = root / item["relative"]
+        relative = item["relative"]
+        if relative in active_upload_paths or relative in active_job_names:
+            continue
+        path = root / relative
         try:
             path.unlink()
             removed += 1

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manage series</title>
+<style>
+body{margin:0;background:#f4f6f8;color:#18212b;font:15px system-ui,sans-serif}.wrap{max-width:1000px;margin:28px auto;padding:0 18px}
+a{color:#087d72;text-decoration:none}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:25px;margin:0}.muted{color:#667085;font-size:13px}.btn{display:inline-block;background:#087d72;color:white;padding:9px 13px;border-radius:7px}
+form{display:flex;gap:8px}input{padding:9px;border:1px solid #ccd3da;border-radius:6px;font:inherit}.list{margin-top:20px;display:grid;gap:10px}
+.item{background:white;border:1px solid #e1e6eb;border-radius:9px;padding:15px}.item h2{margin:0 0 5px;font-size:18px}
+</style></head><body><main class="wrap">
+<header class="row"><div><h1>TV series</h1><a href="{% url 'manage_dashboard' %}">← Dashboard</a></div>
+<a class="btn" href="{% url 'manage_series_create' %}">Create series</a></header>
+<form method="get" style="margin-top:18px"><input type="search" name="q" value="{{ query }}" placeholder="Search series"><button class="btn">Search</button></form>
+<div class="list">
+{% for series in page_obj %}
+  <article class="item row"><div><h2><a href="{% url 'manage_series_edit' slug=series.slug %}">{{ series.title }}</a></h2>
+    <div class="muted">{{ series.season_count }} seasons · {{ series.episode_count }} episodes · {% if series.is_published %}Published{% else %}Draft{% endif %}</div></div>
+    <div><a href="{% url 'manage_series_edit' slug=series.slug %}">Manage →</a>
+      {% if series.is_published %} · <a href="{% url 'series_page' slug=series.slug %}">Public page</a>{% endif %}</div></article>
+{% empty %}<p class="muted">No series found.</p>{% endfor %}
+</div>
+{% if page_obj.paginator.num_pages > 1 %}<p class="row muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+<span>{% if page_obj.has_previous %}<a href="?q={{ query|urlencode }}&page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+{% if page_obj.has_next %} · <a href="?q={{ query|urlencode }}&page={{ page_obj.next_page_number }}">Next</a>{% endif %}</span></p>{% endif %}
+</main></body></html>

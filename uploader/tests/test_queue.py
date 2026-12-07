@@ -7,7 +7,7 @@ from datetime import timedelta
 from django.test import TestCase
 from django.utils import timezone
 
-from uploader.models import ApiNonce, ImportJob, SiteSetting
+from uploader.models import ImportJob, SiteSetting
 from uploader.services import queue
 
 
@@ -230,15 +230,3 @@ class StaleRecoveryTests(TestCase):
         again = make_job()
         self.assertNotEqual(again.pk, job.pk)
 
-
-class NonceHousekeepingTests(TestCase):
-    def test_expired_nonces_are_purged(self):
-        ApiNonce.objects.create(
-            key_id="k", nonce="old", expires_at=timezone.now() - timedelta(minutes=1)
-        )
-        ApiNonce.objects.create(
-            key_id="k", nonce="live", expires_at=timezone.now() + timedelta(minutes=5)
-        )
-        removed = queue.purge_expired_nonces()
-        self.assertEqual(removed, 1)
-        self.assertEqual(ApiNonce.objects.count(), 1)

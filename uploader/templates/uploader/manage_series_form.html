@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ page_title }}</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#18212b;font:15px system-ui,sans-serif}
+.wrap{max-width:1000px;margin:28px auto;padding:0 18px}.panel{background:#fff;border:1px solid #e1e6eb;border-radius:11px;padding:20px;margin:16px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}h1{font-size:24px;margin:0 0 5px}h2{font-size:18px;margin:0 0 12px}
+a{color:#087d72;text-decoration:none}.muted{color:#667085;font-size:13px}.field{margin:14px 0}.field label{display:block;font-weight:600;margin-bottom:5px}
+input:not([type=checkbox]),textarea{width:100%;border:1px solid #ccd3da;border-radius:7px;padding:10px;font:inherit}textarea{min-height:110px}
+.btn{background:#087d72;color:white;border:0;border-radius:7px;padding:9px 13px;font:inherit;cursor:pointer}.danger{background:#a92727}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:9px;border-bottom:1px solid #edf0f2}.muted-cell{color:#667085;font-size:13px}
+</style></head>
+<body><main class="wrap"><a href="{% url 'manage_series_list' %}">← Series</a>
+<section class="panel"><div class="row"><div><h1>{{ page_title }}</h1>{% if series %}<p class="muted">Public URL: <a href="{% url 'series_page' slug=series.slug %}">/series/{{ series.slug }}/</a></p>{% endif %}</div></div>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+{% if form.non_field_errors %}<ul>{{ form.non_field_errors }}</ul>{% endif %}
+{% for field in form %}
+<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}
+{% if field.help_text %}<div class="muted">{{ field.help_text }}</div>{% endif %}</div>
+{% endfor %}
+{% if series.poster_path %}<p class="muted">A series poster is saved. Uploading another replaces the displayed poster.</p>{% endif %}
+<button class="btn" type="submit">{% if is_new %}Create series{% else %}Save series{% endif %}</button>
+</form></section>
+
+{% if series %}
+<section class="panel"><div class="row"><h2>Seasons and episodes</h2><a class="btn" href="{% url 'manage_season_create' slug=series.slug %}">Add season</a></div>
+<table><thead><tr><th>Season</th><th>Episodes</th><th>Weekly upload</th><th></th></tr></thead><tbody>
+{% for season in seasons %}
+<tr><td><strong>Season {{ season.season_number }}</strong>{% if season.title %}<div class="muted-cell">{{ season.title }}</div>{% endif %}
+  <div class="muted-cell"><a href="{% url 'manage_season_edit' slug=series.slug season_number=season.season_number %}">Edit season</a></div></td>
+<td>{% for episode in season.episode_page %}<div><a href="{% url 'manage_video_edit' slug=episode.slug %}">E{{ episode.episode_number }} — {{ episode.episode_title|default:episode.title }}</a>
+  <span class="muted-cell">({{ episode.get_publication_status_display }})</span></div>{% empty %}<span class="muted-cell">No episodes yet.</span>{% endfor %}</td>
+<td><a class="btn" href="{% url 'manage_video_create' %}?season={{ season.pk }}">Upload episode {{ season.next_episode_number }}</a></td>
+<td><a href="{% url 'season_page' slug=series.slug season_number=season.season_number %}">Public season</a>
+  {% if season.episode_page.paginator.num_pages > 1 %}<div class="muted-cell">
+    {% if season.episode_page.has_previous %}<a href="?season_{{ season.pk }}={{ season.episode_page.previous_page_number }}">Previous</a>{% endif %}
+    Page {{ season.episode_page.number }} of {{ season.episode_page.paginator.num_pages }}
+    {% if season.episode_page.has_next %}<a href="?season_{{ season.pk }}={{ season.episode_page.next_page_number }}">Next</a>{% endif %}
+  </div>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="4" class="muted-cell">Create a season to begin adding episodes.</td></tr>{% endfor %}
+</tbody></table>
+<form method="post" action="{% url 'manage_series_delete' slug=series.slug %}" onsubmit="return confirm('Remove this series and its season grouping? Existing video records and files will be preserved.');" style="margin-top:20px">
+{% csrf_token %}<button class="btn danger" type="submit">Delete series grouping</button>
+</form></section>
+{% endif %}
+</main></body></html>

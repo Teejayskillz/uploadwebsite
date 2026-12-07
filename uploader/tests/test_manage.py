@@ -25,7 +25,6 @@ class ManageBase(TestCase):
             VIDEO_ROOT=str(self.videos),
             TEMP_ROOT=str(self.tmp),
             MEDIA_TOOLING_REQUIRED=False,
-            API_SHARED_SECRET="x",
         )
         self.overrides.enable()
         self.addCleanup(self.overrides.disable)
@@ -68,7 +67,7 @@ class AccessTests(ManageBase):
         response = self.client.get(reverse("manage_dashboard"))
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
-        self.assertIn("Storage &amp; queue", body)
+        self.assertIn("Video management", body)
         self.assertIn("movie | NZDWorld.com.mp4", body)
         self.assertIn("orphan.bin", body)
         # Absolute paths must never reach the browser.

@@ -36,10 +36,10 @@ logger = logging.getLogger("uploader.media")
 # Metadata the uploader wants on every stored file.
 BRAND_METADATA = {
     "title": "",  # filled per import
-    "comment": "https://nzdworld.com",
-    "copyright": "NZDWorld.com",
-    "artist": "NZDWorld.com",
-    "album": "NZDWorld.com",
+    "comment": settings.SITE_URL,
+    "copyright": settings.SITE_NAME,
+    "artist": settings.SITE_NAME,
+    "album": settings.SITE_NAME,
 }
 
 # What each container can *usually* carry. This is only a hint: the authoritative

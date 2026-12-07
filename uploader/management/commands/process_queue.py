@@ -83,10 +83,6 @@ class Command(BaseCommand):
             if stale:
                 self.stdout.write(f"recovered {len(stale)} stale job(s)")
 
-        pruned = queue.purge_expired_nonces()
-        if pruned:
-            self.stdout.write(f"pruned {pruned} expired nonce(s)")
-
         removed = pipeline.cleanup_partials()
         if removed:
             self.stdout.write(f"removed {removed} abandoned partial file(s)")

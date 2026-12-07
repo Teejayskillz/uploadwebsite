@@ -137,7 +137,7 @@ def verify_token(token: str) -> DownloadSession:
         raise TokenExpired()
     if session.status in (DownloadSession.Status.CANCELLED, DownloadSession.Status.FAILED):
         raise TokenInvalid("This download session is no longer active.")
-    if not session.video.is_available:
+    if not session.video.is_public:
         raise TokenInvalid("This video is no longer available.")
     return session
 

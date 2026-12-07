@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ page_title }}</title>
+<style>
+body{margin:0;background:#f4f6f8;color:#18212b;font:15px system-ui,sans-serif}.wrap{max-width:680px;margin:28px auto;padding:0 18px}
+.panel{background:#fff;border:1px solid #e1e6eb;border-radius:10px;padding:20px}a{color:#087d72;text-decoration:none}
+h1{font-size:23px;margin:12px 0 4px}.muted{color:#667085;font-size:13px}.field{margin:16px 0}.field label{display:block;font-weight:600;margin-bottom:6px}
+input,textarea{width:100%;border:1px solid #ccd3da;border-radius:7px;padding:10px;font:inherit}textarea{min-height:110px}
+.btn{background:#087d72;color:white;border:0;border-radius:7px;padding:10px 14px;font:inherit;cursor:pointer}.danger{background:#a92727}
+</style></head>
+<body><main class="wrap"><a href="{% url 'manage_series_edit' slug=series.slug %}">← {{ series.title }}</a>
+<section class="panel"><h1>{{ page_title }}</h1><p class="muted">Season numbers are unique within this series.</p>
+<form method="post">{% csrf_token %}
+{% if form.non_field_errors %}<ul>{{ form.non_field_errors }}</ul>{% endif %}
+{% for field in form %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
+<button class="btn" type="submit">{% if is_new %}Create season{% else %}Save season{% endif %}</button>
+</form>
+{% if season %}<form method="post" action="{% url 'manage_season_delete' slug=series.slug season_number=season.season_number %}" onsubmit="return confirm('Remove this season grouping? Its videos and files will remain as standalone videos.');" style="margin-top:16px">
+{% csrf_token %}<button class="btn danger" type="submit">Delete season grouping</button></form>{% endif %}
+</section></main></body></html>

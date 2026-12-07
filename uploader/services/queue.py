@@ -28,7 +28,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from uploader.models import ApiNonce, ImportJob, SiteSetting
+from uploader.models import ImportJob, SiteSetting
 
 ACTIVE_STATUSES = ImportJob.ACTIVE_STATUSES
 DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -308,8 +308,3 @@ def recover_stale_jobs(*, stale_seconds: int = 600) -> list[ImportJob]:
         recovered.append(job)
     return recovered
 
-
-def purge_expired_nonces() -> int:
-    """Housekeeping: drop replay-protection rows that can no longer be valid."""
-    count, _ = ApiNonce.objects.filter(expires_at__lt=timezone.now()).delete()
-    return count

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="{{ video.description|striptags|truncatechars:155 }}">
 <title>{{ video.title }} — Download</title>
 <style>
   :root { --fg:#0f172a; --muted:#64748b; --line:#e2e8f0; --accent:#0f766e; }
@@ -24,8 +24,6 @@
          border:0; border-radius:10px; padding:16px; font-size:17px; font-weight:600;
          cursor:pointer; text-decoration:none; }
   .btn:hover { filter: brightness(1.08); }
-  .premium { background:#ecfdf5; border:1px solid #a7f3d0; color:#065f46;
-             border-radius:10px; padding:12px 14px; font-size:14px; margin-bottom:14px; }
   .ad { border:1px dashed var(--line); border-radius:10px; padding:10px; margin:14px 0;
         min-height:90px; display:flex; align-items:center; justify-content:center;
         color:var(--muted); font-size:13px; overflow:hidden; }
@@ -50,6 +48,12 @@
       </div>
       <div>
         <h1>{{ video.title }}</h1>
+        {% if season and series %}
+          <p class="muted"><a href="{% url 'series_page' slug=series.slug %}">{{ series.title }}</a>
+            · <a href="{% url 'season_page' slug=series.slug season_number=season.season_number %}">Season {{ season.season_number }}</a>
+            · Episode {{ video.episode_number }}{% if video.episode_title %} — {{ video.episode_title }}{% endif %}</p>
+        {% endif %}
+        {% if video.description %}<p>{{ video.description|linebreaksbr }}</p>{% endif %}
         <p class="muted">Your file is ready. Press the button below to start the download.</p>
 
         <div class="meta">
@@ -58,13 +62,7 @@
           {% if video.width and video.height %}<span class="pill">{{ video.width }}×{{ video.height }}</span>{% endif %}
           <span class="pill">{{ video.extension|upper }}</span>
         </div>
-
-        {% if is_premium %}
-          <div class="premium">
-            <strong>Premium member — ad-free download.</strong>
-            Your membership was verified, so no adverts are shown.
-          </div>
-        {% endif %}
+        {% if video.tags.all %}<div class="meta">{% for tag in video.tags.all %}<span class="pill">{{ tag.name }}</span>{% endfor %}</div>{% endif %}
 
         {% for ad in ads.above_button %}
           <div class="ad">{{ ad.html_code|safe }}</div>
