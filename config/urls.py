@@ -28,6 +28,7 @@ urlpatterns = [
     path("t/<str:public_id>/", views_download.serve_thumbnail, name="thumbnail"),
     # New public catalogue
     path("watch/<slug:slug>/", views_download.video_page, name="video_page"),
+    path("movie/<slug:slug>/", views_download.video_page, name="video_page_movie_alias"),
     path("upload/<slug:slug>/", views_download.video_page, name="video_page_alias"),
     path("series/<slug:slug>/", views_download.series_page, name="series_page"),
     path(

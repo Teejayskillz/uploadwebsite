@@ -97,6 +97,16 @@ class StandaloneWorkflowTests(TestCase):
         self.assertContains(page, "Download now")
         self.assertEqual(self.client.get(video.download_url).status_code, 200)
 
+    def test_public_page_slug_public_id_and_alias_routes_work_for_visitor(self):
+        video, _ = self._start_upload(title="Visitor page")
+        self.assertTrue(video.download_page_url.endswith(video.public_url))
+        self.assertEqual(video.absolute_public_url, f"https://my.nzdworld.com{video.public_url}")
+
+        self.client.logout()
+        self.assertEqual(self.client.get(video.public_url).status_code, 200)
+        self.assertEqual(self.client.get(f"/movie/{video.slug}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/watch/{video.public_id}/").status_code, 200)
+
     def test_uploaded_poster_is_saved_and_served_by_opaque_route(self):
         poster = SimpleUploadedFile(
             "cover.jpg", b"\xff\xd8\xff" + b"\x00" * 20, content_type="image/jpeg"

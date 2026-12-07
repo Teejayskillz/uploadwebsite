@@ -428,6 +428,8 @@ def process_job(job: ImportJob, *, worker_pid: int | None = None) -> ImportJob:
             tag = VideoTag.objects.create(name=name, slug=slug)
         tags.append(tag)
     video.tags.set(tags)
+    video.download_page_url = video.absolute_public_url
+    video.save(update_fields=["download_page_url", "updated_at"])
 
     job.video = video
     job.final_filename = display_name[:255]

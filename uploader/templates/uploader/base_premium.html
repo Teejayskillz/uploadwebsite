@@ -14,4 +14,21 @@
 <h3>SYSTEM</h3><a href="{% url 'manage_settings' %}"><span>⚙</span>Settings</a><a href="{% url 'manage_account' %}"><span>◉</span>Account</a></nav>
 <div class="account"><strong>{{ request.user.get_full_name|default:request.user.username }}</strong><small>Administrator</small><form method="post" action="{% url 'frontend_logout' %}" style="margin-top:8px">{% csrf_token %}<button class="btn secondary small" type="submit">Logout</button></form></div></aside>
 <section class="main"><header class="topbar"><h1>{% block heading %}Dashboard{% endblock %}</h1><div class="muted">{{ now|date:"M j, Y · H:i" }}</div></header><main class="content">{% block messages %}{% if messages %}{% for message in messages %}<div class="message">{{ message }}</div>{% endfor %}{% endif %}{% endblock %}{% block content %}{% endblock %}</main></section></div>
+<div id="copy-toast" style="position:fixed;right:20px;bottom:20px;z-index:1000;max-width:340px;padding:12px 14px;border-radius:9px;border:1px solid #314137;background:#153327;color:#a9ebc9;box-shadow:0 12px 30px rgba(0,0,0,.35);display:none"></div>
+<script>
+async function copyPublicMovieUrl(url,button){
+  let ok=false;
+  try{
+    if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(url);ok=true}
+  }catch(e){ok=false}
+  if(!ok){
+    const text=document.createElement('textarea');text.value=url;text.setAttribute('readonly','');text.style.position='fixed';text.style.opacity='0';document.body.appendChild(text);text.select();
+    try{ok=document.execCommand('copy')}finally{document.body.removeChild(text)}
+  }
+  const toast=document.getElementById('copy-toast');
+  if(ok){toast.textContent='Link copied successfully';toast.style.borderColor='#314137';toast.style.background='#153327';toast.style.color='#a9ebc9';if(button){button.textContent='Copied'} }
+  else{toast.textContent='Clipboard access failed. Select the URL and copy it manually.';toast.style.borderColor='#663438';toast.style.background='#261719';toast.style.color='#ffaaa7'}
+  toast.style.display='block';clearTimeout(window.copyToastTimer);window.copyToastTimer=setTimeout(function(){toast.style.display='none'},2600);
+}
+</script>
 </body></html>

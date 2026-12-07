@@ -419,9 +419,20 @@ def upload_queue(request):
     if status:
         jobs = jobs.filter(status=status)
     page_obj = Paginator(jobs, 25).get_page(request.GET.get("page"))
+    completed_job = (
+        ImportJob.objects.select_related("video")
+        .filter(status=ImportJob.Status.COMPLETED, video__isnull=False)
+        .order_by("-updated_at")
+        .first()
+    )
+    completed_public_url = ""
+    if completed_job and completed_job.video:
+        completed_public_url = completed_job.video.absolute_public_url
     return render(request, "uploader/manage_queue.html", {
         "page_obj": page_obj, "status": status,
         "statuses": ImportJob.Status.choices,
+        "completed_job": completed_job,
+        "completed_public_url": completed_public_url,
     })
 
 

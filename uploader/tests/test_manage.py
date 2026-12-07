@@ -88,6 +88,32 @@ class AccessTests(ManageBase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/login/")
 
+    def test_completed_queue_shows_copy_and_open_public_page_actions(self):
+        video = Video.objects.create(
+            title="Completed movie",
+            original_filename="completed.mp4",
+            stored_filename="completed.mp4",
+            relative_path="2026/12/completed.mp4",
+            extension="mp4",
+            size_bytes=100,
+            publication_status=Video.PublicationStatus.PUBLISHED,
+            status=Video.Status.READY,
+        )
+        job = ImportJob.objects.create(
+            source_url="https://example.com/completed.mp4",
+            title_hint="Completed movie",
+            status=ImportJob.Status.COMPLETED,
+            video=video,
+            progress_percent=100,
+        )
+        self.as_staff()
+        response = self.client.get(reverse("manage_queue"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upload completed")
+        self.assertContains(response, "Copy Download Link")
+        self.assertContains(response, "Open Public Page")
+        self.assertContains(response, video.absolute_public_url)
+
     def test_queue_page_marks_old_undispatched_job_as_failed(self):
         job = ImportJob.objects.create(
             source_url="https://example.com/never-imported.mp4",
@@ -137,6 +163,16 @@ class AccessTests(ManageBase):
         self.assertEqual(job.description, "A real URL import")
         self.assertEqual(job.season_id, season.pk)
         self.assertEqual(job.episode_number, 1)
+
+    def test_movie_library_contains_copy_and_open_actions(self):
+        self.video.publication_status = Video.PublicationStatus.PUBLISHED
+        self.video.save(update_fields=["publication_status"])
+        self.as_staff()
+        response = self.client.get(reverse("manage_movies"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Copy link")
+        self.assertContains(response, self.video.absolute_public_url)
+        self.assertContains(response, "Open")
 
     def test_staff_sees_analytics(self):
         self.as_staff()

@@ -176,10 +176,17 @@ def _public_video_context(request, video: Video, *, series=None, season=None):
 
 @require_GET
 def video_page(request, slug: str):
-    video = get_object_or_404(
-        Video.objects.select_related("season", "season__series").prefetch_related("tags"),
-        slug=slug,
+    video = (
+        Video.objects.select_related("season", "season__series")
+        .prefetch_related("tags")
+        .filter(slug=slug)
+        .first()
     )
+    if video is None:
+        video = get_object_or_404(
+            Video.objects.select_related("season", "season__series").prefetch_related("tags"),
+            public_id=slug,
+        )
     if not video.is_public:
         raise Http404("This video is not available.")
     response = render(

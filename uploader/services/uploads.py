@@ -354,6 +354,8 @@ def finalize_upload(session: UploadSession) -> Video:
                     thumbnail_at_seconds=None,
                 )
                 save_tags(video, session.tags_text)
+                video.download_page_url = video.absolute_public_url
+                video.save(update_fields=["download_page_url", "updated_at"])
                 session.status = UploadSession.Status.COMPLETED
                 session.video = video
                 session.error_message = ""

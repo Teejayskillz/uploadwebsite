@@ -122,6 +122,8 @@ class PipelineTests(PipelineTestBase):
         self.assertEqual(video.size_bytes, len(MP4_HEAD))
         self.assertEqual(video.sha256, hashlib.sha256(MP4_HEAD).hexdigest())
         self.assertEqual(video.status, Video.Status.READY)
+        self.assertTrue(video.download_page_url.endswith(video.public_url))
+        self.assertEqual(video.absolute_public_url, f"https://my.nzdworld.com{video.public_url}")
 
         stored = self.root / "videos" / video.relative_path
         self.assertTrue(stored.exists())

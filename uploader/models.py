@@ -326,6 +326,12 @@ class Video(TimeStampedModel):
 
         return reverse("video_page", kwargs={"slug": self.slug})
 
+    @property
+    def absolute_public_url(self) -> str:
+        from django.conf import settings
+
+        return f"{settings.SITE_URL}{self.public_url}"
+
 
 class VideoTag(models.Model):
     name = models.CharField(max_length=80, unique=True)
