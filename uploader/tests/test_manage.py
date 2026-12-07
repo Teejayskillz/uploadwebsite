@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from unittest import mock
+
+from django.utils import timezone
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
@@ -84,6 +87,31 @@ class AccessTests(ManageBase):
         response = self.client.post(reverse("frontend_logout"))
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response["Location"], "/login/")
+
+    def test_queue_page_marks_old_undispatched_job_as_failed(self):
+        job = ImportJob.objects.create(
+            source_url="https://example.com/never-imported.mp4",
+            title_hint="Never imported",
+            status=ImportJob.Status.QUEUED,
+        )
+        ImportJob.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(minutes=31))
+        self.as_staff()
+        response = self.client.get(reverse("manage_queue"))
+        self.assertEqual(response.status_code, 200)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ImportJob.Status.FAILED)
+        self.assertEqual(job.error_code, "not_dispatched")
+        self.assertContains(response, "not_dispatched")
+
+    def test_process_queue_now_endpoint_accepts_request(self):
+        ImportJob.objects.create(
+            source_url="https://example.com/queued.mp4",
+            title_hint="Queued",
+            status=ImportJob.Status.QUEUED,
+        )
+        self.as_staff()
+        response = self.client.post(reverse("manage_queue_dispatch"))
+        self.assertEqual(response.status_code, 302)
 
     def test_url_import_queues_existing_pipeline_with_movie_metadata(self):
         series = Series.objects.create(title="Test Series")

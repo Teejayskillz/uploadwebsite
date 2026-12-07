@@ -212,7 +212,11 @@ def movie_upload(request):
                 except (queue.DuplicateImport, queue.QueueError, uploads.UploadError) as exc:
                     form.add_error(None, str(exc))
                 else:
-                    messages.success(request, "Movie import queued successfully.")
+                    launched, dispatch_message = queue.start_worker(max_jobs=1)
+                    if launched:
+                        messages.success(request, "Movie import queued and a queue worker was launched.")
+                    else:
+                        messages.warning(request, dispatch_message)
                     return redirect("manage_queue")
     return render(request, "uploader/manage_movie_upload.html", {"form": form, "url_result": url_result})
 
@@ -409,6 +413,7 @@ def movie_library(request):
 @require_GET
 @staff_required
 def upload_queue(request):
+    queue.recover_stuck_queued_jobs(age_minutes=30)
     jobs = ImportJob.objects.select_related("video").order_by("-created_at")
     status = request.GET.get("status", "").strip()
     if status:
@@ -418,6 +423,21 @@ def upload_queue(request):
         "page_obj": page_obj, "status": status,
         "statuses": ImportJob.Status.choices,
     })
+
+
+@require_POST
+@staff_required
+def dispatch_queue(request):
+    queued_count = ImportJob.objects.filter(status=ImportJob.Status.QUEUED).count()
+    if queued_count == 0:
+        messages.info(request, "There are no queued movie imports.")
+        return redirect("manage_queue")
+    launched, dispatch_message = queue.start_worker(max_jobs=queued_count)
+    if launched:
+        messages.success(request, f"Queue worker launched for {queued_count} queued import(s).")
+    else:
+        messages.warning(request, dispatch_message)
+    return redirect("manage_queue")
 
 
 @require_POST

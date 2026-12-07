@@ -21,7 +21,11 @@ short-lived management command, and correctness comes from the database:
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
+import sys
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from django.db import IntegrityError, connection, transaction
@@ -73,6 +77,63 @@ def normalise_source_url(url: str) -> str:
 
 def compute_dedupe_key(url: str) -> str:
     return hashlib.sha256(normalise_source_url(url).encode("utf-8")).hexdigest()
+
+
+def start_worker(*, max_jobs: int = 1) -> tuple[bool, str]:
+    """Start one bounded queue process without requiring Celery or a persistent worker."""
+    from django.conf import settings
+
+    if getattr(settings, "RUNNING_TESTS", False):
+        return False, "Queue worker launch skipped during tests."
+
+    base_dir = Path(settings.BASE_DIR)
+    log_dir = base_dir / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    worker_log = log_dir / "uploader-worker.log"
+
+    command = [
+        sys.executable,
+        str(base_dir / "manage.py"),
+        "process_queue",
+        "--max-seconds",
+        "50",
+        "--max-jobs",
+        str(max(1, int(max_jobs))),
+    ]
+    try:
+        with worker_log.open("ab", buffering=0) as output:
+            subprocess.Popen(
+                command,
+                cwd=str(base_dir),
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                close_fds=True,
+                env=os.environ.copy(),
+                start_new_session=True,
+            )
+        return True, "Queue worker launched."
+    except Exception as exc:
+        return False, f"Could not launch the queue worker: {type(exc).__name__}: {exc}"
+
+
+def recover_stuck_queued_jobs(*, age_minutes: int = 30) -> list[ImportJob]:
+    """Turn long-undispatched jobs into useful failures instead of endless Queued rows."""
+    cutoff = timezone.now() - timedelta(minutes=max(5, int(age_minutes)))
+    stuck = list(
+        ImportJob.objects.filter(status=ImportJob.Status.QUEUED, created_at__lt=cutoff)
+    )
+    for job in stuck:
+        job.mark_terminal(
+            ImportJob.Status.FAILED,
+            error_code="not_dispatched",
+            error_message=(
+                "The job remained queued because no queue worker consumed it. "
+                "Install and verify the cPanel cron entry, or use Process queue now."
+            ),
+        )
+        ImportJob.objects.filter(pk=job.pk).update(active_dedupe_key=None)
+    return stuck
 
 
 def active_job_count() -> int:

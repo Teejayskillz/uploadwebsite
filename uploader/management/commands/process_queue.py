@@ -78,6 +78,7 @@ class Command(BaseCommand):
             return None
 
     def _run(self, *, started, max_seconds, max_jobs, concurrency, worker_pid, options):
+        queue.recover_stuck_queued_jobs(age_minutes=30)
         if not options["skip_recovery"]:
             stale = queue.recover_stale_jobs()
             if stale:

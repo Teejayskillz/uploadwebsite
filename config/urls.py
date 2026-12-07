@@ -53,6 +53,7 @@ urlpatterns = [
     path("manage/storage/", views_manage.storage, name="manage_storage"),
     path("manage/settings/", views_manage.system_settings, name="manage_settings"),
     path("manage/account/", views_manage.account, name="manage_account"),
+    path("manage/queue/dispatch/", views_manage.dispatch_queue, name="manage_queue_dispatch"),
     path("manage/jobs/<str:public_id>/cancel/", views_manage.cancel_job, name="manage_cancel_job"),
     path("manage/analytics/", views_manage.analytics, name="manage_analytics"),
     path("manage/videos/new/", views_manage.video_create, name="manage_video_create"),
