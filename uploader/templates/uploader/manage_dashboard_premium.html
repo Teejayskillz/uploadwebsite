@@ -1,0 +1,14 @@
+{% extends "uploader/base_premium.html" %}{% block title %}Dashboard — CinemaFlow{% endblock %}{% block heading %}Dashboard{% endblock %}{% block content %}
+<div class="grid stats">
+<div class="card stat"><small>Total movies</small><strong>{{ video_count }}</strong></div>
+<div class="card stat"><small>Published</small><strong>{{ published_count }}</strong></div>
+<div class="card stat"><small>TV series</small><strong>{{ series_count }}</strong></div>
+<div class="card stat"><small>Episodes</small><strong>{{ episode_count }}</strong></div>
+<div class="card stat"><small>Storage used</small><strong>{{ stats.total_video_bytes|filesizeformat }}</strong></div>
+</div>
+<div style="height:16px"></div>
+<div class="grid" style="grid-template-columns:1.4fr .6fr">
+<section class="card" style="padding:18px"><div class="toolbar"><h2>Recent movies</h2><a class="btn secondary small" href="{% url 'manage_movies' %}">View library</a></div>
+<div class="table-wrap"><table class="table"><thead><tr><th>Movie</th><th>Status</th><th>Size</th><th>Uploaded</th></tr></thead><tbody>{% for video in recent_uploads %}<tr><td><a style="color:white;text-decoration:none" href="{% url 'manage_video_edit' slug=video.slug %}">{{ video.title }}</a>{% if video.season %}<div class="muted">{{ video.season.series.title }} · S{{ video.season.season_number }} E{{ video.episode_number }}</div>{% endif %}</td><td><span class="badge {{ video.publication_status }}">{{ video.get_publication_status_display }}</span></td><td>{{ video.size_bytes|filesizeformat }}</td><td class="muted">{{ video.created_at|date:"M j, Y" }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No movies uploaded yet</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card" style="padding:18px"><h2>Import activity</h2><div style="display:grid;gap:10px;margin-top:16px"><div class="card" style="padding:13px"><small class="muted">Processing</small><div><strong style="font-size:22px">{{ processing_jobs }}</strong></div></div><div class="card" style="padding:13px"><small class="muted">Failed uploads</small><div><strong style="font-size:22px">{{ failed_jobs }}</strong></div></div><div class="card" style="padding:13px"><small class="muted">Draft movies</small><div><strong style="font-size:22px">{{ draft_count }}</strong></div></div></div><a class="btn" style="width:100%;margin-top:14px" href="{% url 'manage_movie_upload' %}">Upload a movie</a></section>
+</div>{% endblock %}

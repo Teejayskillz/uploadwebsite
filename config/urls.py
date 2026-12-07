@@ -17,6 +17,9 @@ from django.urls import path
 from uploader import views, views_download, views_manage
 
 urlpatterns = [
+    path("", views.frontend_login, name="frontend_login"),
+    path("login/", views.frontend_login, name="frontend_login"),
+    path("logout/", views.frontend_logout, name="frontend_logout"),
     path("healthz", views.healthz, name="healthz"),
     # Legacy public download gateway (kept so existing links continue to work)
     path("d/<str:public_id>/", views_download.download_page, name="download_page"),
@@ -44,6 +47,13 @@ urlpatterns = [
     ),
     # Staff dashboards
     path("manage/", views_manage.dashboard, name="manage_dashboard"),
+    path("manage/movies/", views_manage.movie_library, name="manage_movies"),
+    path("manage/upload/", views_manage.movie_upload, name="manage_movie_upload"),
+    path("manage/queue/", views_manage.upload_queue, name="manage_queue"),
+    path("manage/storage/", views_manage.storage, name="manage_storage"),
+    path("manage/settings/", views_manage.system_settings, name="manage_settings"),
+    path("manage/account/", views_manage.account, name="manage_account"),
+    path("manage/jobs/<str:public_id>/cancel/", views_manage.cancel_job, name="manage_cancel_job"),
     path("manage/analytics/", views_manage.analytics, name="manage_analytics"),
     path("manage/videos/new/", views_manage.video_create, name="manage_video_create"),
     path(

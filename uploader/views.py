@@ -6,10 +6,37 @@ import shutil
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib.auth import authenticate, login, logout
 from django.db import connection
 from django.http import JsonResponse
+from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def frontend_login(request):
+    if request.user.is_authenticated:
+        if request.user.is_staff:
+            return redirect("manage_dashboard")
+        logout(request)
+    error = ""
+    if request.method == "POST":
+        username = (request.POST.get("username") or "").strip()
+        password = request.POST.get("password") or ""
+        user = authenticate(request, username=username, password=password)
+        if user is not None and user.is_active and user.is_staff:
+            login(request, user)
+            return redirect(request.POST.get("next") or "manage_dashboard")
+        error = "Invalid administrator credentials."
+    return render(request, "uploader/frontend_login.html", {"error": error, "next": request.GET.get("next", "")})
+
+
+@require_POST
+def frontend_logout(request):
+    logout(request)
+    return redirect("frontend_login")
 
 
 @never_cache

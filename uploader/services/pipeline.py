@@ -14,14 +14,16 @@ import logging
 import os
 import shutil
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
 from django.utils import timezone
+from django.utils.text import slugify
 
-from uploader.models import BrandRule, ImportJob, JobLog, SiteSetting, Video
+from uploader.models import BrandRule, ImportJob, JobLog, SiteSetting, Video, VideoTag
 from uploader.services import media, naming, queue
 from uploader.services.downloader import (
     DownloadError,
@@ -337,7 +339,19 @@ def process_job(job: ImportJob, *, worker_pid: int | None = None) -> ImportJob:
     # --- poster frame (brief section 6 / storage dashboard) ----------------
     thumbnail_rel = ""
     thumbnail_at = None
-    if tooling and source_info is not None:
+    if job.poster_temp_path:
+        poster_temp = Path(settings.TEMP_ROOT) / job.poster_temp_path
+        if poster_temp.is_file():
+            poster_ext = poster_temp.suffix.lower()
+            poster_dir = Path(settings.VIDEO_ROOT) / "posters" / f"{now:%Y}" / f"{now:%m}"
+            ensure_directory(poster_dir)
+            poster_dest = poster_dir / f"{job.public_id}{poster_ext}"
+            try:
+                os.replace(poster_temp, poster_dest)
+                thumbnail_rel = poster_dest.relative_to(Path(settings.VIDEO_ROOT)).as_posix()
+            except OSError as exc:
+                log(job, f"Could not store selected poster: {exc}", level=JobLog.Level.WARNING)
+    if tooling and source_info is not None and not thumbnail_rel:
         thumb_dir = (
             Path(settings.VIDEO_ROOT)
             / str(getattr(settings, "THUMBNAIL_SUBDIR", "thumbs"))
@@ -368,6 +382,11 @@ def process_job(job: ImportJob, *, worker_pid: int | None = None) -> ImportJob:
     stored_size = destination.stat().st_size
     video = Video.objects.create(
         title=title[:255],
+        description=job.description,
+        publication_status=job.publication_status,
+        season=job.season,
+        episode_number=job.episode_number,
+        episode_title=job.episode_title,
         original_filename=original_name[:255],
         stored_filename=display_name[:255],
         relative_path=relative_path,
@@ -393,6 +412,22 @@ def process_job(job: ImportJob, *, worker_pid: int | None = None) -> ImportJob:
         thumbnail_path=thumbnail_rel,
         thumbnail_at_seconds=thumbnail_at,
     )
+    tags = []
+    seen = set()
+    for raw in (job.tags_text or "").replace("\n", ",").split(","):
+        name = raw.strip()[:80]
+        if not name or name.casefold() in seen:
+            continue
+        seen.add(name.casefold())
+        tag = VideoTag.objects.filter(name__iexact=name).first()
+        if tag is None:
+            base = slugify(name)[:80] or uuid.uuid4().hex[:12]
+            slug = base
+            if VideoTag.objects.filter(slug=slug).exists():
+                slug = f"{base}-{hashlib.sha1(name.encode()).hexdigest()[:8]}"
+            tag = VideoTag.objects.create(name=name, slug=slug)
+        tags.append(tag)
+    video.tags.set(tags)
 
     job.video = video
     job.final_filename = display_name[:255]
@@ -460,6 +495,9 @@ def discard_for(job: ImportJob) -> None:
     """Best-effort removal of a job's partial artefacts."""
     partial = Path(settings.TEMP_ROOT) / f"{job.public_id}.part"
     partial.unlink(missing_ok=True)
+    if job.poster_temp_path:
+        poster = Path(settings.TEMP_ROOT) / job.poster_temp_path
+        poster.unlink(missing_ok=True)
 
 
 def storage_report() -> dict[str, int]:

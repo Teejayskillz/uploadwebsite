@@ -14,7 +14,7 @@ from unittest import mock
 
 from django.test import TestCase, override_settings
 
-from uploader.models import BrandRule, ImportJob, SiteSetting, Video
+from uploader.models import BrandRule, ImportJob, Season, Series, SiteSetting, Video
 from uploader.services import pipeline, queue
 from uploader.services.downloader import DownloadResult
 from uploader.services.netguard import ValidatedURL
@@ -127,6 +127,32 @@ class PipelineTests(PipelineTestBase):
         self.assertTrue(stored.exists())
         self.assertEqual(stored.read_bytes(), MP4_HEAD)
         self.assertFalse((self.root / "tmp" / f"{job.public_id}.part").exists())
+
+    def test_import_metadata_is_applied_to_created_movie(self):
+        series = Series.objects.create(title="Metadata Series")
+        season = Season.objects.create(series=series, season_number=1)
+        job = queue.enqueue_import(
+            source_url="https://example.com/metadata.mp4",
+            title_hint="Metadata Movie",
+            description="Queued description",
+            publication_status="published",
+            tags_text="Drama, 2026",
+            season=season,
+            episode_number=1,
+            episode_title="Pilot",
+        )
+        claimed = queue.claim_next_job()
+        self.assertEqual(claimed.pk, job.pk)
+        with mock.patch.object(pipeline, "fetch_to_file", side_effect=self._fake_fetch()):
+            pipeline.process_job(claimed)
+        video = claimed.video
+        video.refresh_from_db()
+        self.assertEqual(video.description, "Queued description")
+        self.assertEqual(video.publication_status, Video.PublicationStatus.PUBLISHED)
+        self.assertEqual(video.season_id, season.pk)
+        self.assertEqual(video.episode_number, 1)
+        self.assertEqual(video.episode_title, "Pilot")
+        self.assertEqual(set(video.tags.values_list("name", flat=True)), {"Drama", "2026"})
 
     def test_relative_path_is_year_month_partitioned(self):
         job = self._run()

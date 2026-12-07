@@ -94,6 +94,12 @@ def enqueue_import(
     created_by: str = "",
     url_type: str = ImportJob.UrlType.DIRECT,
     provider: str = "",
+    description: str = "",
+    publication_status: str = "draft",
+    tags_text: str = "",
+    season=None,
+    episode_number: int | None = None,
+    episode_title: str = "",
 ) -> ImportJob:
     """
     Create a queued job, or raise :class:`DuplicateImport`.
@@ -110,6 +116,12 @@ def enqueue_import(
         filename_mode=filename_mode,
         requested_filename=requested_filename.strip(),
         created_by=created_by,
+        description=description,
+        publication_status=publication_status,
+        tags_text=tags_text,
+        season=season,
+        episode_number=episode_number,
+        episode_title=episode_title,
         dedupe_key=key,
         active_dedupe_key=key,
     )

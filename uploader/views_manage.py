@@ -3,22 +3,22 @@
 from __future__ import annotations
 
 import logging
+from functools import wraps
 from datetime import timedelta
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate, TruncMonth
-from django.http import JsonResponse
+from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from uploader.forms import SeasonForm, SeriesForm, VideoForm
+from uploader.forms import MovieURLForm, SeasonForm, SeriesForm, VideoForm
 from uploader.models import (
     AdPlacement,
     AuditLog,
@@ -31,11 +31,22 @@ from uploader.models import (
     UploadSession,
     Video,
 )
-from uploader.services import storage_admin, uploads
+from uploader.services import queue, storage_admin, uploads, urlcheck
 
 logger = logging.getLogger("uploader")
 VIDEO_PAGE_SIZE = 25
 SERIES_PAGE_SIZE = 20
+
+
+def staff_required(view_func):
+    @wraps(view_func)
+    def wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect(f"/login/?next={request.path}")
+        if not request.user.is_staff:
+            return HttpResponseForbidden("Administrator access is required.")
+        return view_func(request, *args, **kwargs)
+    return wrapped
 
 
 def _actor(request) -> str:
@@ -47,7 +58,7 @@ def _video_queryset():
 
 
 @require_GET
-@staff_member_required
+@staff_required
 def dashboard(request):
     setting = SiteSetting.load()
     stats = storage_admin.stats()
@@ -86,6 +97,8 @@ def dashboard(request):
         "series_count": Series.objects.count(),
         "season_count": Season.objects.count(),
         "episode_count": live_videos.filter(season__isnull=False).count(),
+        "processing_jobs": ImportJob.objects.filter(status__in=ImportJob.ACTIVE_STATUSES).count(),
+        "failed_jobs": ImportJob.objects.filter(status=ImportJob.Status.FAILED).count(),
         "draft_count": live_videos.filter(
             publication_status=Video.PublicationStatus.DRAFT
         ).count(),
@@ -94,11 +107,11 @@ def dashboard(request):
         ).count(),
         "video_count": live_videos.count(),
     }
-    return render(request, "uploader/manage_dashboard.html", context)
+    return render(request, "uploader/manage_dashboard_premium.html", context)
 
 
 @require_GET
-@staff_member_required
+@staff_required
 def analytics(request):
     now = timezone.now()
     since = now - timedelta(days=30)
@@ -161,7 +174,51 @@ def analytics(request):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
+def movie_upload(request):
+    initial = {}
+    season_id = request.GET.get("season")
+    if season_id:
+        season = Season.objects.filter(pk=season_id).first()
+        if season:
+            initial.update(season=season.pk, episode_number=season.next_episode_number)
+    form = MovieURLForm(initial=initial)
+    url_result = None
+    if request.method == "POST":
+        form = MovieURLForm(request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            url_result = urlcheck.verify_url(data["source_url"])
+            if url_result.status == "invalid":
+                form.add_error("source_url", url_result.reason)
+            else:
+                try:
+                    job = queue.enqueue_import(
+                        source_url=data["source_url"].strip(),
+                        title_hint=data["title"].strip(),
+                        filename_mode=(ImportJob.FilenameMode.MANUAL if data["requested_filename"].strip() else ImportJob.FilenameMode.AUTO),
+                        requested_filename=data["requested_filename"].strip(),
+                        created_by=_actor(request),
+                        description=data["description"],
+                        publication_status=data["publication_status"],
+                        tags_text=data["tags_text"],
+                        season=data["season"],
+                        episode_number=data["episode_number"],
+                        episode_title=data["episode_title"],
+                    )
+                    if data.get("thumbnail"):
+                        job.poster_temp_path = uploads.save_temporary_poster(data["thumbnail"], job.public_id)
+                        job.save(update_fields=["poster_temp_path", "updated_at"])
+                except (queue.DuplicateImport, queue.QueueError, uploads.UploadError) as exc:
+                    form.add_error(None, str(exc))
+                else:
+                    messages.success(request, "Movie import queued successfully.")
+                    return redirect("manage_queue")
+    return render(request, "uploader/manage_movie_upload.html", {"form": form, "url_result": url_result})
+
+
+@require_http_methods(["GET", "POST"])
+@staff_required
 def video_create(request):
     initial = {}
     season_id = request.GET.get("season")
@@ -202,7 +259,7 @@ def video_create(request):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
 def video_edit(request, slug: str):
     video = get_object_or_404(_video_queryset(), slug=slug)
     form = VideoForm(instance=video)
@@ -252,7 +309,7 @@ def video_edit(request, slug: str):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def upload_start(request):
     form = VideoForm(request.POST, request.FILES)
     if not form.is_valid():
@@ -285,7 +342,7 @@ def upload_start(request):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def upload_chunk(request, public_id: str):
     session = get_object_or_404(UploadSession, public_id=public_id, owner=request.user)
     chunk = request.FILES.get("chunk")
@@ -303,7 +360,7 @@ def upload_chunk(request, public_id: str):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def upload_finish(request, public_id: str):
     session = get_object_or_404(UploadSession, public_id=public_id, owner=request.user)
     try:
@@ -324,7 +381,111 @@ def upload_finish(request, public_id: str):
 
 
 @require_GET
-@staff_member_required
+@staff_required
+def movie_library(request):
+    query = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "").strip()
+    sort = request.GET.get("sort", "recent")
+    movies = _video_queryset().exclude(status=Video.Status.DELETED)
+    if query:
+        movies = movies.filter(
+            Q(title__icontains=query) | Q(description__icontains=query) |
+            Q(stored_filename__icontains=query) | Q(tags__name__icontains=query)
+        ).distinct()
+    if status in Video.PublicationStatus.values:
+        movies = movies.filter(publication_status=status)
+    if sort == "title":
+        movies = movies.order_by("title")
+    elif sort == "size":
+        movies = movies.order_by("-size_bytes")
+    else:
+        movies = movies.order_by("-created_at")
+    page_obj = Paginator(movies, 24).get_page(request.GET.get("page"))
+    return render(request, "uploader/manage_movie_library.html", {
+        "page_obj": page_obj, "query": query, "status": status, "sort": sort
+    })
+
+
+@require_GET
+@staff_required
+def upload_queue(request):
+    jobs = ImportJob.objects.select_related("video").order_by("-created_at")
+    status = request.GET.get("status", "").strip()
+    if status:
+        jobs = jobs.filter(status=status)
+    page_obj = Paginator(jobs, 25).get_page(request.GET.get("page"))
+    return render(request, "uploader/manage_queue.html", {
+        "page_obj": page_obj, "status": status,
+        "statuses": ImportJob.Status.choices,
+    })
+
+
+@require_POST
+@staff_required
+def cancel_job(request, public_id: str):
+    job = get_object_or_404(ImportJob, public_id=public_id)
+    try:
+        queue.request_cancel(job)
+        messages.success(request, "Import cancellation requested.")
+    except queue.QueueError as exc:
+        messages.error(request, str(exc))
+    return redirect("manage_queue")
+
+
+@require_GET
+@staff_required
+def storage(request):
+    stats = storage_admin.stats()
+    return render(request, "uploader/manage_storage.html", {
+        "stats": stats,
+        "missing": storage_admin.find_missing_files()[:50],
+        "orphans": storage_admin.find_orphans()[:50],
+        "partials": storage_admin.find_partials()[:50],
+        "duplicates": storage_admin.duplicate_hashes()[:50],
+    })
+
+
+@require_http_methods(["GET", "POST"])
+@staff_required
+def account(request):
+    if request.method == "POST":
+        first_name = (request.POST.get("first_name") or "")[:150]
+        last_name = (request.POST.get("last_name") or "")[:150]
+        email = (request.POST.get("email") or "")[:254]
+        request.user.first_name = first_name
+        request.user.last_name = last_name
+        request.user.email = email
+        request.user.save(update_fields=["first_name", "last_name", "email"])
+        password = request.POST.get("new_password") or ""
+        if password:
+            request.user.set_password(password)
+            request.user.save(update_fields=["password"])
+            messages.success(request, "Account and password updated. Sign in again with the new password.")
+            return redirect("frontend_login")
+        messages.success(request, "Account details updated.")
+    return render(request, "uploader/manage_account.html", {"account_user": request.user})
+
+
+@require_http_methods(["GET", "POST"])
+@staff_required
+def system_settings(request):
+    setting = SiteSetting.load()
+    if request.method == "POST":
+        setting.ads_enabled_globally = request.POST.get("ads_enabled") == "on"
+        try:
+            setting.max_file_size_bytes = max(1, int(float(request.POST.get("max_file_gb", "4")) * 1024**3))
+        except (TypeError, ValueError):
+            pass
+        setting.brand_suffix = (request.POST.get("brand_suffix") or "").strip()[:64]
+        setting.save()
+        messages.success(request, "Platform settings saved.")
+        return redirect("manage_settings")
+    max_file_gb = max(1, round(setting.max_file_size_bytes / (1024**3), 2))
+    return render(request, "uploader/manage_settings.html", {"setting": setting, "max_file_gb": max_file_gb})
+
+
+@require_GET
+@staff_required
 def series_list(request):
     query = request.GET.get("q", "").strip()
     series = Series.objects.annotate(
@@ -344,7 +505,7 @@ def series_list(request):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
 def series_create(request):
     form = SeriesForm()
     if request.method == "POST":
@@ -378,7 +539,7 @@ def series_create(request):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
 def series_edit(request, slug: str):
     series = get_object_or_404(Series, slug=slug)
     form = SeriesForm(instance=series)
@@ -424,7 +585,7 @@ def series_edit(request, slug: str):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def series_delete(request, slug: str):
     series = get_object_or_404(Series, slug=slug)
     poster = series.poster_path
@@ -455,7 +616,7 @@ def series_delete(request, slug: str):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
 def season_create(request, slug: str):
     series = get_object_or_404(Series, slug=slug)
     form = SeasonForm(series=series)
@@ -484,7 +645,7 @@ def season_create(request, slug: str):
 
 
 @require_http_methods(["GET", "POST"])
-@staff_member_required
+@staff_required
 def season_edit(request, slug: str, season_number: int):
     series = get_object_or_404(Series, slug=slug)
     season = get_object_or_404(Season, series=series, season_number=season_number)
@@ -517,7 +678,7 @@ def season_edit(request, slug: str, season_number: int):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def season_delete(request, slug: str, season_number: int):
     series = get_object_or_404(Series, slug=slug)
     season = get_object_or_404(Season, series=series, season_number=season_number)
@@ -533,7 +694,7 @@ def season_delete(request, slug: str, season_number: int):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def delete_video(request, public_id: str):
     video = get_object_or_404(Video, public_id=public_id)
     storage_admin.delete_video(video, actor=_actor(request))
@@ -542,7 +703,7 @@ def delete_video(request, public_id: str):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def delete_orphan(request):
     relative = (request.POST.get("relative") or "").strip()
     if relative:
@@ -556,7 +717,7 @@ def delete_orphan(request):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def cleanup_partials(request):
     removed = storage_admin.cleanup_partials()
     messages.success(request, f"Removed {removed} abandoned partial file(s).")
@@ -564,7 +725,7 @@ def cleanup_partials(request):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def toggle_ads(request):
     setting = SiteSetting.load()
     setting.ads_enabled_globally = not setting.ads_enabled_globally
@@ -573,7 +734,7 @@ def toggle_ads(request):
 
 
 @require_POST
-@staff_member_required
+@staff_required
 def retry_job(request, public_id: str):
     from uploader.services import queue
 

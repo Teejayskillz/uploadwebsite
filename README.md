@@ -22,10 +22,8 @@ series, seasons, and episodes are served by this site.
 ## Upload and catalogue workflow
 
 1. Create a staff account with `python manage.py createsuperuser`.
-2. Sign in at `/admin/`, then open `/manage/`.
-3. Use **Upload video** to choose a file, title, description, optional poster,
-   tags, and draft/published status. Browser uploads are sent in sequential
-   chunks and written to disk; they are not assembled in application memory.
+2. Open `/` or `/login/` and sign in with the existing Django administrator username and password. Management pages redirect ordinary users or anonymous visitors to this frontend login.
+3. Use **Upload Movie** to submit a direct movie URL through the existing import queue. Set the title, description, optional poster, tags, publication status, and episode metadata. URL downloads are streamed to protected disk storage and processed by the existing cron worker. The legacy browser-chunk fallback remains available on its existing management route.
 4. Create a series and seasons from **Manage series**. Use **Upload episode N**
    on a season to preselect it and suggest the next available episode number.
 5. Public pages are available at `/watch/<video-slug>/`,

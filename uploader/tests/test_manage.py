@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from uploader.models import DownloadSession, SiteSetting, Video
+from uploader.models import DownloadSession, ImportJob, Season, Series, SiteSetting, Video
 from uploader.tests.support import make_scratch_dir, remove_scratch_dir
 
 
@@ -52,26 +53,62 @@ class ManageBase(TestCase):
 
 
 class AccessTests(ManageBase):
-    def test_anonymous_is_redirected_to_admin_login(self):
+    def test_anonymous_is_redirected_to_frontend_login(self):
         response = self.client.get(reverse("manage_dashboard"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/admin/login/", response["Location"])
+        self.assertIn("/login/?next=/manage/", response["Location"])
 
     def test_non_staff_is_refused(self):
         self.client.force_login(self.plain)
         response = self.client.get(reverse("manage_dashboard"))
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
 
     def test_staff_sees_the_dashboard(self):
         self.as_staff()
         response = self.client.get(reverse("manage_dashboard"))
         self.assertEqual(response.status_code, 200)
         body = response.content.decode()
-        self.assertIn("Video management", body)
-        self.assertIn("movie | NZDWorld.com.mp4", body)
-        self.assertIn("orphan.bin", body)
+        self.assertIn("Dashboard", body)
+        self.assertIn("CinemaFlow", body)
+        self.assertIn("Movie", body)
+        self.assertIn("Storage used", body)
         # Absolute paths must never reach the browser.
         self.assertNotIn(str(self.videos), body)
+
+    def test_frontend_login_uses_django_authentication(self):
+        response = self.client.post(reverse("frontend_login"), {
+            "username": "staff", "password": "pw", "next": "/manage/"
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/manage/")
+        response = self.client.post(reverse("frontend_logout"))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/login/")
+
+    def test_url_import_queues_existing_pipeline_with_movie_metadata(self):
+        series = Series.objects.create(title="Test Series")
+        season = Season.objects.create(series=series, season_number=1)
+        self.as_staff()
+        from uploader.services.urlcheck import UrlCheck
+        with mock.patch("uploader.views_manage.urlcheck.verify_url", return_value=UrlCheck(status="valid", reason="looks valid")):
+            response = self.client.post(reverse("manage_movie_upload"), {
+                "source_url": "https://example.com/movie.mp4",
+                "title": "Queued Movie",
+                "description": "A real URL import",
+                "publication_status": "published",
+                "tags_text": "Action, 2026",
+                "requested_filename": "",
+                "season": season.pk,
+                "episode_number": "1",
+                "episode_title": "Pilot",
+            })
+        self.assertEqual(response.status_code, 302)
+        job = ImportJob.objects.get(title_hint="Queued Movie")
+        self.assertEqual(job.source_url, "https://example.com/movie.mp4")
+        self.assertEqual(job.publication_status, "published")
+        self.assertEqual(job.description, "A real URL import")
+        self.assertEqual(job.season_id, season.pk)
+        self.assertEqual(job.episode_number, 1)
 
     def test_staff_sees_analytics(self):
         self.as_staff()

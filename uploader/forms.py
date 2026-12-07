@@ -6,7 +6,48 @@ from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
-from uploader.models import Season, Series, SiteSetting, Video
+from uploader.models import ImportJob, Season, Series, SiteSetting, Video
+
+
+class MovieURLForm(forms.Form):
+    source_url = forms.URLField(label="Movie URL", help_text="Direct HTTP(S) movie file URL")
+    title = forms.CharField(max_length=255)
+    description = forms.CharField(required=False, widget=forms.Textarea)
+    thumbnail = forms.FileField(required=False, label="Poster / thumbnail")
+    publication_status = forms.ChoiceField(
+        choices=Video.PublicationStatus.choices,
+        initial=Video.PublicationStatus.DRAFT,
+    )
+    tags_text = forms.CharField(required=False, max_length=1000, label="Tags")
+    requested_filename = forms.CharField(required=False, max_length=255)
+    season = forms.ModelChoiceField(
+        queryset=Season.objects.select_related("series").order_by("series__title", "season_number"),
+        required=False,
+        empty_label="Standalone movie",
+    )
+    episode_number = forms.IntegerField(required=False, min_value=1, max_value=9999)
+    episode_title = forms.CharField(required=False, max_length=255)
+
+    def clean_thumbnail(self):
+        upload = self.cleaned_data.get("thumbnail")
+        if upload is not None:
+            limit = getattr(settings, "MAX_POSTER_SIZE_BYTES", 10 * 1024 * 1024)
+            if upload.size <= 0 or upload.size > limit:
+                raise ValidationError("Poster is empty or exceeds the configured size limit.")
+        return upload
+
+    def clean(self):
+        cleaned = super().clean()
+        season = cleaned.get("season")
+        number = cleaned.get("episode_number")
+        if season and not number:
+            self.add_error("episode_number", "An episode number is required for a season.")
+        if season and number:
+            if Video.objects.filter(season=season, episode_number=number).exists():
+                self.add_error("episode_number", "That episode number already exists in this season.")
+        if not season and number:
+            self.add_error("season", "Select a season for an episode number.")
+        return cleaned
 
 
 class VideoForm(forms.Form):

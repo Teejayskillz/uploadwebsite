@@ -493,6 +493,20 @@ class ImportJob(TimeStampedModel):
         help_text="Adapter key when url_type=provider (e.g. 'wildshare').",
     )
     title_hint = models.CharField(max_length=255, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    publication_status = models.CharField(
+        max_length=12,
+        choices=Video.PublicationStatus.choices,
+        default=Video.PublicationStatus.DRAFT,
+        db_index=True,
+    )
+    tags_text = models.TextField(blank=True, default="")
+    poster_temp_path = models.CharField(max_length=512, blank=True, default="")
+    season = models.ForeignKey(
+        Season, null=True, blank=True, on_delete=models.SET_NULL, related_name="import_jobs"
+    )
+    episode_number = models.PositiveSmallIntegerField(null=True, blank=True)
+    episode_title = models.CharField(max_length=255, blank=True, default="")
 
     filename_mode = models.CharField(
         max_length=10, choices=FilenameMode.choices, default=FilenameMode.AUTO
