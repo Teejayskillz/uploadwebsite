@@ -156,7 +156,7 @@ def enqueue_import(
     url_type: str = ImportJob.UrlType.DIRECT,
     provider: str = "",
     description: str = "",
-    publication_status: str = "draft",
+    publication_status: str = "published",
     tags_text: str = "",
     season=None,
     episode_number: int | None = None,

@@ -503,7 +503,7 @@ class ImportJob(TimeStampedModel):
     publication_status = models.CharField(
         max_length=12,
         choices=Video.PublicationStatus.choices,
-        default=Video.PublicationStatus.DRAFT,
+        default=Video.PublicationStatus.PUBLISHED,
         db_index=True,
     )
     tags_text = models.TextField(blank=True, default="")

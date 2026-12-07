@@ -104,8 +104,26 @@ class StandaloneWorkflowTests(TestCase):
 
         self.client.logout()
         self.assertEqual(self.client.get(video.public_url).status_code, 200)
-        self.assertEqual(self.client.get(f"/movie/{video.slug}/").status_code, 200)
-        self.assertEqual(self.client.get(f"/watch/{video.public_id}/").status_code, 200)
+        self.assertEqual(self.client.get(f"/movie/{video.slug}/").status_code, 302)
+        self.assertEqual(self.client.get(f"/watch/{video.public_id}/").status_code, 302)
+
+    def test_slug_collision_and_public_id_fallback_find_published_movie(self):
+        video = Video.objects.create(
+            title="Licence to Kill 1999",
+            original_filename="licence.mp4",
+            stored_filename="licence.mp4",
+            relative_path="licence-kill.mp4",
+            extension="mp4",
+            publication_status=Video.PublicationStatus.PUBLISHED,
+            slug="licence-to-kill-1999-abcdef123456",
+        )
+        self.client.logout()
+        page = self.client.get("/watch/licence-to-kill-1999/")
+        self.assertEqual(page.status_code, 200)
+        public_id_page = self.client.get(f"/watch/{video.public_id}/")
+        self.assertEqual(public_id_page.status_code, 302)
+        self.assertEqual(public_id_page["Location"], video.public_url)
+        self.assertEqual(public_id_page["Location"], video.public_url)
 
     def test_uploaded_poster_is_saved_and_served_by_opaque_route(self):
         poster = SimpleUploadedFile(

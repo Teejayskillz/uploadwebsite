@@ -183,12 +183,30 @@ def video_page(request, slug: str):
         .first()
     )
     if video is None:
-        video = get_object_or_404(
-            Video.objects.select_related("season", "season__series").prefetch_related("tags"),
-            public_id=slug,
+        video = (
+            Video.objects.select_related("season", "season__series")
+            .prefetch_related("tags")
+            .filter(public_id=slug)
+            .first()
         )
-    if not video.is_public:
+    if video is None:
+        video = (
+            Video.objects.select_related("season", "season__series")
+            .prefetch_related("tags")
+            .filter(slug__startswith=f"{slug}-")
+            .order_by("-created_at")
+            .first()
+        )
+    if video is None:
         raise Http404("This video is not available.")
+
+    if request.resolver_match.url_name in {"video_page_movie_alias", "video_page_alias"}:
+        if video.is_public:
+            return redirect(video.public_url)
+    elif slug == video.public_id and video.is_public:
+        return redirect(video.public_url)
+
+    if not video.is_public:        raise Http404("This video is not available.")
     response = render(
         request,
         "uploader/download_page.html",

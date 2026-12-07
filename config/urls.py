@@ -102,6 +102,11 @@ urlpatterns = [
         name="manage_season_delete",
     ),
     path(
+        "manage/videos/<str:public_id>/publish/",
+        views_manage.publish_video,
+        name="manage_publish_video",
+    ),
+    path(
         "manage/videos/<str:public_id>/delete/",
         views_manage.delete_video,
         name="manage_delete_video",

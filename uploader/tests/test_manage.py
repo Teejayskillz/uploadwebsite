@@ -164,6 +164,18 @@ class AccessTests(ManageBase):
         self.assertEqual(job.season_id, season.pk)
         self.assertEqual(job.episode_number, 1)
 
+    def test_draft_movie_can_be_published_and_copied_from_library(self):
+        self.video.publication_status = Video.PublicationStatus.DRAFT
+        self.video.save(update_fields=["publication_status"])
+        self.as_staff()
+        response = self.client.post(reverse("manage_publish_video", args=[self.video.public_id]), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.video.refresh_from_db()
+        self.assertEqual(self.video.publication_status, Video.PublicationStatus.PUBLISHED)
+        self.assertTrue(self.video.download_page_url.endswith(self.video.public_url))
+        public_response = self.client.get(self.video.public_url)
+        self.assertEqual(public_response.status_code, 200)
+
     def test_movie_library_contains_copy_and_open_actions(self):
         self.video.publication_status = Video.PublicationStatus.PUBLISHED
         self.video.save(update_fields=["publication_status"])

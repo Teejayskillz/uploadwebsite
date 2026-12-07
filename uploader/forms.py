@@ -16,7 +16,7 @@ class MovieURLForm(forms.Form):
     thumbnail = forms.FileField(required=False, label="Poster / thumbnail")
     publication_status = forms.ChoiceField(
         choices=Video.PublicationStatus.choices,
-        initial=Video.PublicationStatus.DRAFT,
+        initial=Video.PublicationStatus.PUBLISHED,
     )
     tags_text = forms.CharField(required=False, max_length=1000, label="Tags")
     requested_filename = forms.CharField(required=False, max_length=255)
@@ -92,7 +92,7 @@ class VideoForm(forms.Form):
             self.initial.setdefault("episode_number", instance.episode_number)
             self.initial.setdefault("episode_title", instance.episode_title)
         else:
-            self.initial.setdefault("publication_status", Video.PublicationStatus.DRAFT)
+            self.initial.setdefault("publication_status", Video.PublicationStatus.PUBLISHED)
         if instance is None and self.initial.get("season") and not self.initial.get("episode_number"):
             try:
                 season = Season.objects.get(pk=self.initial["season"])

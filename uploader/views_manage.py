@@ -726,6 +726,21 @@ def season_delete(request, slug: str, season_number: int):
 
 @require_POST
 @staff_required
+def publish_video(request, public_id: str):
+    video = get_object_or_404(Video, public_id=public_id)
+    if not video.is_available:
+        messages.error(request, "A deleted or unavailable movie cannot be published.")
+        return redirect("manage_movies")
+    video.publication_status = Video.PublicationStatus.PUBLISHED
+    video.save(update_fields=["publication_status", "updated_at"])
+    video.download_page_url = video.absolute_public_url
+    video.save(update_fields=["download_page_url", "updated_at"])
+    messages.success(request, f"Published “{video.title}”.")
+    return redirect("manage_video_edit", slug=video.slug)
+
+
+@require_POST
+@staff_required
 def delete_video(request, public_id: str):
     video = get_object_or_404(Video, public_id=public_id)
     storage_admin.delete_video(video, actor=_actor(request))
