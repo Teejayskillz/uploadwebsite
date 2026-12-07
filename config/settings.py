@@ -1,5 +1,5 @@
 """
-Django settings for the NZDWorld storage / uploader service (my.nzdworld.com).
+Django settings for the standalone movie uploader service (server.watchmoi.com).
 
 Design rules
 ------------
@@ -73,11 +73,11 @@ if not SECRET_KEY:
 
 DEBUG = env_bool("DEBUG", False)
 
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "my.nzdworld.com")
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "https://my.nzdworld.com")
+ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "server.watchmoi.com")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "https://server.watchmoi.com")
 
 # Public origin of this service (used to build download-page / direct URLs).
-SITE_URL = env("SITE_URL", "https://my.nzdworld.com").rstrip("/")
+SITE_URL = env("SITE_URL", "https://server.watchmoi.com").rstrip("/")
 
 # ---------------------------------------------------------------------------
 # Applications
